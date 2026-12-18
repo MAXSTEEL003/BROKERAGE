@@ -1336,13 +1336,13 @@ export const CollectionStatus: React.FC<Props> = ({
         </div>
 
         {/* ⚡ OPTIMIZED COMPACT FILTERS GRID */}
-        <div style={{
+        <div className="collection-filter-toolbar" style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
           gap: '0.75rem',
           background: 'rgba(15, 23, 42, 0.55)',
           padding: '0.85rem',
-          borderRadius: '12px',
+          borderRadius: '14px',
           border: '1px solid rgba(255, 255, 255, 0.08)'
         }}>
           {/* Month Tick-Box Multi-Select — Full-Width Top Strip + Reset Bill Nos */}
@@ -1505,15 +1505,9 @@ export const CollectionStatus: React.FC<Props> = ({
                 onChange={e => setUnpaidPaidTillFilter(e.target.value)}
                 style={{
                   width: '100%',
-                  padding: '7px 10px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(239, 68, 68, 0.4)',
-                  background: '#0f172a',
                   color: '#fca5a5',
                   fontSize: '12px',
-                  fontWeight: 700,
-                  outline: 'none',
-                  cursor: 'pointer'
+                  fontWeight: 600,
                 }}
               >
                 <option value="all">🌟 All Statuses</option>
@@ -1538,15 +1532,8 @@ export const CollectionStatus: React.FC<Props> = ({
               }}
               style={{
                 width: '100%',
-                padding: '7px 10px',
-                borderRadius: '8px',
-                border: '1px solid rgba(56, 189, 248, 0.4)',
-                background: '#0f172a',
-                color: '#f8fafc',
                 fontSize: '12px',
-                fontWeight: 700,
-                outline: 'none',
-                cursor: 'pointer'
+                fontWeight: 600,
               }}
             >
               <option value="all">🌟 All Places ({allPlacesList.length})</option>
@@ -1568,13 +1555,8 @@ export const CollectionStatus: React.FC<Props> = ({
               onChange={e => setBuyerSearch(e.target.value)}
               style={{
                 width: '100%',
-                padding: '7px 10px',
-                borderRadius: '10px',
-                border: '1px solid rgba(255,255,255,0.16)',
-                background: 'rgba(255,255,255,0.065)',
-                color: '#f8fafc',
+                padding: '7px 14px',
                 fontSize: '12.5px',
-                outline: 'none',
               }}
             />
           </div>
