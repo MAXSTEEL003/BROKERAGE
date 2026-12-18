@@ -1,18 +1,66 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import ExcelImport from './components/ExcelImport';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import ExcelImport, { ExcelImportResult } from './components/ExcelImport';
 import FilterControls from './components/FilterControls';
 import DataPreview from './components/DataPreview';
 import DataPreviewBuyerSide from './components/DataPreviewB';
 import { CollectionStatus } from './components/CollectionStatus';
+import BillingCycleBar from './components/BillingCycleBar';
+import ReuploadModal from './components/ReuploadModal';
+import {
+  BillingCycle,
+  DEFAULT_BILLING_CYCLES,
+  GeneratedBillRecord,
+  HISTORICAL_CYCLE_ID,
+  ImportBatchMeta,
+  ImportDateFilter,
+  ImportVersionRecord,
+  assignStableBillNumbers,
+  getCycleDateBounds,
+  getCycleStorageKey,
+  cleanDisplayName,
+} from './lib/billingCycles';
+import {
+  BilledTransactionRef,
+  ReconciliationResult,
+  applyReconciliationToCycleRows,
+} from './lib/excelReupload';
+import {
+  BuyerDetailState,
+  getCanonicalTransactionId,
+} from './lib/buyerLedger';
+import { parseTransactionDate, isDateInRange } from './lib/dateUtils';
+import {
+  isFirebaseConfigured,
+  subscribeToBillingCycles,
+  saveBillingCycleToFirestore,
+  subscribeToCycleTransactions,
+  saveCycleTransactionsToFirestore,
+  subscribeToCycleGeneratedBills,
+  saveCycleGeneratedBillToFirestore,
+  applyDatasetReuploadToFirestore,
+} from './lib/firebase';
 import './styles/calculator.css';
 import './styles/DataPreview.css';
 import './styles/excel-import.css';
 import './styles/DataPreviewB.css';
 
 export default function Home() {
+  // Billing Cycle state
+  const [cycles, setCycles] = useState<BillingCycle[]>(DEFAULT_BILLING_CYCLES);
+  const [activeCycleId, setActiveCycleId] = useState<string>(HISTORICAL_CYCLE_ID);
+  const activeCycleIdRef = useRef<string>(activeCycleId);
+  activeCycleIdRef.current = activeCycleId;
+
+  const activeCycle = useMemo(
+    () => cycles.find((c) => c.id === activeCycleId) || cycles[0] || DEFAULT_BILLING_CYCLES[0],
+    [cycles, activeCycleId]
+  );
+
   const [excelData, setExcelData] = useState<any[]>([]);
+  const [generatedBills, setGeneratedBills] = useState<Record<string, GeneratedBillRecord>>({});
+  const [reuploadTargetBatch, setReuploadTargetBatch] = useState<ImportBatchMeta | null>(null);
   const [millers, setMillers] = useState<string[]>([]);
   const [buyers, setBuyers] = useState<string[]>([]);
   const [places, setPlaces] = useState<string[]>([]);
@@ -34,7 +82,7 @@ export default function Home() {
   const [isClient, setIsClient] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [periodOfBilling, setPeriodOfBilling] = useState('APR 2025 to JULY 2025');
+  const [periodOfBilling, setPeriodOfBilling] = useState(DEFAULT_BILLING_CYCLES[0].periodLabel);
   const [buyerShopLocMap, setBuyerShopLocMap] = useState<{ [key: string]: string }>({});
   const [selectedShopLocation, setSelectedShopLocation] = useState('');
   // Track if user explicitly chose a buyer to suppress auto-selection overrides
@@ -60,13 +108,47 @@ export default function Home() {
   const [customQRImage, setCustomQRImage] = useState<string | null>(null);
   const [showGstInPdf, setShowGstInPdf] = useState(true);
 
-  // Date range filter — driven by FilterControls month/year selects
-  const [fromDate, setFromDate] = useState<Date | null>(null);
-  const [toDate, setToDate] = useState<Date | null>(null);
+  // Date range filter — driven by FilterControls month/year selects and active cycle bounds
+  const [fromDate, setFromDate] = useState<Date | null>(() => getCycleDateBounds(DEFAULT_BILLING_CYCLES[0]).from);
+  const [toDate, setToDate] = useState<Date | null>(() => getCycleDateBounds(DEFAULT_BILLING_CYCLES[0]).to);
 
   const handleDateRangeChange = (from: Date, to: Date) => {
     setFromDate(from);
     setToDate(to);
+  };
+
+  const applyRowsToLocalDerivedState = (rows: any[]) => {
+    const clean = (val: any) => cleanDisplayName(val);
+    const shopLocMap: Record<string, string> = {};
+    rows.forEach((row: any) => {
+      const buyer = clean(row['BUYER NAME'] || row['BUYER'] || row['BUYER NAMER']);
+      const shopLoc = clean(row['SHOP LOC']);
+      if (buyer && shopLoc && !shopLocMap[buyer]) {
+        shopLocMap[buyer] = shopLoc;
+      }
+    });
+    setBuyerShopLocMap(shopLocMap);
+
+    const uniqueMillers = Array.from(new Set(rows.map((row) => clean(row['MILLER NAME'])))).filter(Boolean);
+    const uniqueBuyers = Array.from(new Set(rows.map((row) => clean(row['BUYER NAME'] || row['BUYER'])))).filter(Boolean);
+    const uniquePlaces = Array.from(
+      new Set(
+        rows
+          .map((row) =>
+            clean(row['SHOP LOC'] || row['SHOP LOCATION'] || row['PLACE'] || row['LOCATION'] || row['CITY'] || row['ROAD'] || '')
+          )
+          .filter(Boolean)
+      )
+    );
+
+    setMillers(uniqueMillers);
+    setBuyers(uniqueBuyers);
+    setPlaces(uniquePlaces);
+    setFilteredBuyers(uniqueBuyers);
+    setSelectedMiller('all');
+    setSelectedBuyer(uniqueBuyers.length === 1 ? uniqueBuyers[0] : 'all');
+    setBuyerManuallyChosen(false);
+    setSelectedShopLocation('');
   };
 
   // Helper to normalize buyer names consistently across dataset & selection
@@ -102,7 +184,131 @@ export default function Home() {
     if (storedQRImg) setCustomQRImage(storedQRImg);
     const storedGstInPdf = localStorage.getItem('showGstInPdf');
     if (storedGstInPdf !== null) setShowGstInPdf(storedGstInPdf === 'true');
+
+    // Restore saved billing cycles & activeCycleId
+    const storedCycles = localStorage.getItem('brokerage_v2_cycles');
+    if (storedCycles) {
+      try {
+        const parsed = JSON.parse(storedCycles) as BillingCycle[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const mergedMap = new Map<string, BillingCycle>();
+          DEFAULT_BILLING_CYCLES.forEach((c) => mergedMap.set(c.id, c));
+          parsed.forEach((c) => mergedMap.set(c.id, c));
+          setCycles(Array.from(mergedMap.values()));
+        }
+      } catch {}
+    }
+    const storedActiveId = localStorage.getItem('brokerage_v2_activeCycleId');
+    if (storedActiveId) {
+      setActiveCycleId(storedActiveId);
+    }
   }, []);
+
+  // Subscribe to billing cycles in Firestore
+  useEffect(() => {
+    if (!isClient || !isFirebaseConfigured()) return;
+    const unsub = subscribeToBillingCycles((remoteCycles) => {
+      setCycles((prev) => {
+        const map = new Map<string, BillingCycle>();
+        DEFAULT_BILLING_CYCLES.forEach((c) => map.set(c.id, c));
+        prev.forEach((c) => map.set(c.id, c));
+        remoteCycles.forEach((rc) => {
+          const existing = map.get(rc.id);
+          map.set(rc.id, existing ? { ...existing, ...rc } : rc);
+        });
+        const next = Array.from(map.values());
+        localStorage.setItem('brokerage_v2_cycles', JSON.stringify(next));
+        return next;
+      });
+    });
+    return () => unsub();
+  }, [isClient]);
+
+  // Persist activeCycleId and reload cycle-specific transactions, generatedBills, settings, and date bounds
+  useEffect(() => {
+    if (!isClient) return;
+    const cycleId = activeCycle.id;
+    localStorage.setItem('brokerage_v2_activeCycleId', cycleId);
+
+    // Restore cycle date bounds immediately
+    const bounds = getCycleDateBounds(activeCycle);
+    setFromDate(bounds.from);
+    setToDate(bounds.to);
+    setPeriodOfBilling(activeCycle.periodLabel);
+
+    // Restore cycle calculation settings
+    const storedSettings = localStorage.getItem(getCycleStorageKey(cycleId, 'settings'));
+    if (storedSettings) {
+      try {
+        const s = JSON.parse(storedSettings);
+        if (s.commissionType) setCommissionType(s.commissionType);
+        if (typeof s.commissionRate === 'number') setCommissionRate(s.commissionRate);
+        if (typeof s.fixedRate === 'number') setFixedRate(s.fixedRate);
+        if (s.calculationSide) setCalculationSide(s.calculationSide);
+      } catch {}
+    } else if (activeCycle.settings) {
+      setCommissionType(activeCycle.settings.commissionType);
+      setCommissionRate(activeCycle.settings.commissionRate);
+      setFixedRate(activeCycle.settings.fixedRate);
+      setCalculationSide(activeCycle.settings.calculationSide);
+    }
+
+    // Restore cached transactions for this cycle
+    let cachedRows: any[] = [];
+    const storedTx = localStorage.getItem(getCycleStorageKey(cycleId, 'transactions'));
+    if (storedTx) {
+      try {
+        const parsed = JSON.parse(storedTx);
+        if (Array.isArray(parsed)) cachedRows = parsed;
+      } catch {}
+    }
+    setExcelData(cachedRows);
+    applyRowsToLocalDerivedState(cachedRows);
+
+    // Restore cached generatedBills for this cycle
+    let cachedBills: Record<string, GeneratedBillRecord> = {};
+    const storedBills = localStorage.getItem(getCycleStorageKey(cycleId, 'generatedBills'));
+    if (storedBills) {
+      try {
+        cachedBills = JSON.parse(storedBills) || {};
+      } catch {}
+    }
+    setGeneratedBills(cachedBills);
+
+    if (!isFirebaseConfigured()) return;
+
+    const unsubTx = subscribeToCycleTransactions(cycleId, (remoteRows) => {
+      if (activeCycleIdRef.current !== cycleId) return;
+      if (remoteRows.length > 0) {
+        localStorage.setItem(getCycleStorageKey(cycleId, 'transactions'), JSON.stringify(remoteRows));
+        setExcelData(remoteRows);
+        applyRowsToLocalDerivedState(remoteRows);
+      }
+    });
+
+    const unsubBills = subscribeToCycleGeneratedBills(cycleId, (remoteBills) => {
+      if (activeCycleIdRef.current !== cycleId) return;
+      setGeneratedBills((prev) => {
+        const merged = { ...prev, ...remoteBills };
+        localStorage.setItem(getCycleStorageKey(cycleId, 'generatedBills'), JSON.stringify(merged));
+        return merged;
+      });
+    });
+
+    return () => {
+      unsubTx();
+      unsubBills();
+    };
+  }, [isClient, activeCycle.id]);
+
+  // Persist cycle-specific calculation settings
+  useEffect(() => {
+    if (!isClient) return;
+    localStorage.setItem(
+      getCycleStorageKey(activeCycle.id, 'settings'),
+      JSON.stringify({ commissionType, commissionRate, fixedRate, calculationSide })
+    );
+  }, [isClient, activeCycle.id, commissionType, commissionRate, fixedRate, calculationSide]);
 
   useEffect(() => {
     if (isClient) localStorage.setItem('companyName', companyName);
@@ -132,87 +338,316 @@ export default function Home() {
     if (isClient) localStorage.setItem('showGstInPdf', String(showGstInPdf));
   }, [showGstInPdf, isClient]);
 
-  const handleDataImport = async (data: any[]) => {
+  const handleSelectCycle = (cycleId: string) => {
+    setActiveCycleId(cycleId);
+    setError('');
+  };
+
+  const handleCreateCycle = async (newCycle: BillingCycle) => {
+    setCycles((prev) => {
+      const next = [...prev, newCycle];
+      if (isClient) localStorage.setItem('brokerage_v2_cycles', JSON.stringify(next));
+      return next;
+    });
+    setActiveCycleId(newCycle.id);
+    if (isFirebaseConfigured()) {
+      await saveBillingCycleToFirestore(newCycle);
+    }
+  };
+
+  const handleBillGenerated = async (bill: GeneratedBillRecord) => {
+    const targetCycleId = bill.cycleId;
+    setGeneratedBills((prev) => {
+      if (activeCycleIdRef.current !== targetCycleId) return prev;
+      const next = { ...prev, [bill.id]: bill };
+      if (isClient) {
+        localStorage.setItem(getCycleStorageKey(targetCycleId, 'generatedBills'), JSON.stringify(next));
+      }
+      return next;
+    });
+    if (isFirebaseConfigured()) {
+      await saveCycleGeneratedBillToFirestore(targetCycleId, bill);
+    }
+  };
+
+  const handleDataImport = async (result: ExcelImportResult) => {
+    const targetCycleId = activeCycle.id;
     try {
       setLoading(true);
-      // Reset selections & previous mappings for a clean import cycle
-      setSelectedBuyer('all');
-      setSelectedShopLocation('');
-      setBuyerShopLocMap({});
-
-      // Ensure a consistent 'BUYER NAME' field is present even if Excel header was 'BUYER'
-      const normalized = data.map(row => {
+      const normalized = result.rows.map((row) => {
         const rawBuyer = row['BUYER NAMER'] || row['BUYER NAME'] || row['BUYER'] || '';
-        const cleanedDisplay = rawBuyer
-          .toString()
-          .replace(/\u00A0/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
+        const cleanedDisplay = cleanDisplayName(rawBuyer);
         return {
           ...row,
           'BUYER NAME': cleanedDisplay,
-          '__BUYER_NORM__': normalizeBuyer(cleanedDisplay)
+          '__BUYER_NORM__': normalizeBuyer(cleanedDisplay),
         };
       });
 
-      const clean = (val: any) =>
-        val === undefined || val === null
-          ? ''
-          : val
-            .toString()
-            .replace(/\u00A0/g, ' ') // non-breaking space
-            .replace(/\s+/g, ' ') // collapse whitespace
-            .trim();
+      const nextRows =
+        result.mode === 'replace' ? normalized : [...excelData, ...normalized];
 
-      const shopLocMap: Record<string, string> = {};
-      normalized.forEach((row: any) => {
-        const buyerRaw = row['BUYER NAME'];
-        const buyer = clean(buyerRaw);
-        const shopLoc = clean(row['SHOP LOC']);
-        if (buyer && shopLoc && !shopLocMap[buyer]) {
-          shopLocMap[buyer] = shopLoc;
-        }
+      if (activeCycleIdRef.current === targetCycleId) {
+        setExcelData(nextRows);
+        applyRowsToLocalDerivedState(nextRows);
+      }
+
+      if (isClient) {
+        localStorage.setItem(getCycleStorageKey(targetCycleId, 'transactions'), JSON.stringify(nextRows));
+      }
+
+      // Record import history on the active cycle
+      const updatedCycle: BillingCycle = {
+        ...activeCycle,
+        importHistory: [result.batchMeta, ...(activeCycle.importHistory || [])],
+        updatedAt: new Date().toISOString(),
+      };
+      setCycles((prev) => {
+        const next = prev.map((c) => (c.id === targetCycleId ? updatedCycle : c));
+        if (isClient) localStorage.setItem('brokerage_v2_cycles', JSON.stringify(next));
+        return next;
       });
 
-      setBuyerShopLocMap(shopLocMap); // Overwrite with consistent-casing mapping
-      // If only one buyer present, optionally auto-select (left commented)
-      // if (uniqueBuyers.length === 1) setSelectedBuyer(uniqueBuyers[0]);
-      setExcelData(normalized);
-
-      const uniqueMillers = Array.from(new Set(normalized.map(row => row['MILLER NAME'] || ''))).filter(Boolean);
-      const uniqueBuyers = Array.from(
-        new Set(
-          normalized
-            .map(row => (row['BUYER NAME'] || '').toString().replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim())
-            .filter(Boolean)
-        )
-      );
-
-      const uniquePlaces = Array.from(
-        new Set(
-          normalized
-            .map(row => {
-              const loc = row['SHOP LOC'] || row['SHOP LOCATION'] || row['PLACE'] || row['LOCATION'] || row['CITY'] || row['ROAD'] || '';
-              return clean(loc);
-            })
-            .filter(Boolean)
-        )
-      );
-
-      setMillers(uniqueMillers);
-      setBuyers(uniqueBuyers);
-      setPlaces(uniquePlaces);
-      setFilteredBuyers(uniqueBuyers);
-      // Auto-select if there's only one buyer
-      if (uniqueBuyers.length === 1) {
-        setSelectedBuyer(uniqueBuyers[0]);
+      if (isFirebaseConfigured()) {
+        await saveCycleTransactionsToFirestore(targetCycleId, normalized, result.mode);
+        await saveBillingCycleToFirestore(updatedCycle);
       }
+
       setError('');
     } catch (err) {
       setError('Import failed');
     } finally {
       setLoading(false);
     }
+  };
+
+  // Build index of canonical txIds associated with finalized brokerage bills
+  const billedTxIndex = useMemo(() => {
+    const map = new Map<string, BilledTransactionRef>();
+    if (!isClient) return map;
+
+    // 1. Check buyer-specific billing cycles in localStorage
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('brokerage_v2_buyer_')) continue;
+      try {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const buyerState = JSON.parse(raw) as BuyerDetailState;
+        (buyerState.cycles || []).forEach((c) => {
+          if (c.billingStatus !== 'Billed') return;
+          (c.transactionIds || []).forEach((txId) => {
+            if (!map.has(txId)) {
+              map.set(txId, {
+                billId: c.billId || c.id,
+                billNo: c.billNo ?? '-',
+                partyName: c.buyerName,
+                side: 'buyer',
+              });
+            }
+          });
+        });
+      } catch {}
+    }
+
+    // 2. Check cycle-level generatedBills (buyer & miller)
+    const billValues = Object.values(generatedBills);
+    if (billValues.length > 0) {
+      excelData.forEach((row, idx) => {
+        const txId = getCanonicalTransactionId(row, idx);
+        if (map.has(txId)) return;
+        const rowBuyer = normalizeBuyer(row['BUYER NAME'] || row['BUYER']);
+        const rowMiller = normalizeBuyer(row['MILLER NAME'] || row['MILLER']);
+        const matchedBill = billValues.find((b) =>
+          b.side === 'buyer'
+            ? b.normalizedPartyKey === rowBuyer
+            : b.normalizedPartyKey === rowMiller
+        );
+        if (matchedBill) {
+          map.set(txId, {
+            billId: matchedBill.id,
+            billNo: matchedBill.billNo,
+            partyName: matchedBill.partyName,
+            side: matchedBill.side,
+          });
+        }
+      });
+    }
+
+    return map;
+  }, [isClient, excelData, generatedBills]);
+
+  const handleConfirmReupload = async (params: {
+    datasetId: string;
+    fileName: string;
+    sheetNames: string[];
+    dateFilter: ImportDateFilter;
+    reconciliation: ReconciliationResult;
+  }) => {
+    const targetCycleId = activeCycle.id;
+    const { datasetId, fileName, sheetNames, dateFilter, reconciliation } = params;
+    const { nextAllCycleRows, nextDatasetRows, rowsToUpsert, rowIdsToDelete } =
+      applyReconciliationToCycleRows(excelData, datasetId, reconciliation);
+
+    const nowIso = new Date().toISOString();
+    const existingBatch = (activeCycle.importHistory || []).find(
+      (b) => (b.datasetId || b.id) === datasetId
+    );
+    const nextVersionNum = (existingBatch?.version || 1) + 1;
+    const newVersionRecord: ImportVersionRecord = {
+      version: nextVersionNum,
+      fileName,
+      sheetNames,
+      dateFilter,
+      reuploadedAt: nowIso,
+      addedCount: reconciliation.addedRows.length,
+      modifiedCount: reconciliation.modifiedItems.length,
+      missingCount: reconciliation.missingItems.length,
+      ambiguousCount: reconciliation.ambiguousItems.length,
+      modifiedDiffs: reconciliation.modifiedItems.map((m) => m.diff),
+      affectedBillRefs: reconciliation.affectedBills,
+      snapshotRows: nextDatasetRows,
+    };
+
+    const updatedHistory = (activeCycle.importHistory || []).map((b) => {
+      if ((b.datasetId || b.id) !== datasetId) return b;
+      return {
+        ...b,
+        fileName,
+        sheetNames,
+        dateFilter,
+        lastUpdatedAt: nowIso,
+        transactionCount: nextDatasetRows.length,
+        version: nextVersionNum,
+        versions: [newVersionRecord, ...(b.versions || [])],
+      };
+    });
+
+    const updatedCycle: BillingCycle = {
+      ...activeCycle,
+      importHistory: updatedHistory,
+      updatedAt: nowIso,
+    };
+
+    if (isFirebaseConfigured()) {
+      const ok = await applyDatasetReuploadToFirestore(
+        targetCycleId,
+        rowsToUpsert,
+        rowIdsToDelete,
+        updatedCycle
+      );
+      if (!ok) {
+        throw new Error('Firestore synchronization failed. Changes were not committed.');
+      }
+    }
+
+    // Flag affected generated bills as requiring review without overwriting snapshots or creating adjustments
+    if (reconciliation.affectedBills.length > 0) {
+      const affectedMap = new Map(reconciliation.affectedBills.map((ab) => [ab.billId, ab]));
+      setGeneratedBills((prev) => {
+        const next = { ...prev };
+        Object.keys(next).forEach((billId) => {
+          const impact = affectedMap.get(billId);
+          if (impact) {
+            const flagged: GeneratedBillRecord = {
+              ...next[billId],
+              requiresReview: true,
+              reviewNote: `Source Excel v${nextVersionNum} modified (${impact.brokerageDiff >= 0 ? '+' : ''}₹${impact.brokerageDiff.toFixed(2)})`,
+            };
+            next[billId] = flagged;
+            if (isFirebaseConfigured()) {
+              saveCycleGeneratedBillToFirestore(targetCycleId, flagged);
+            }
+          }
+        });
+        if (isClient) {
+          localStorage.setItem(getCycleStorageKey(targetCycleId, 'generatedBills'), JSON.stringify(next));
+        }
+        return next;
+      });
+    }
+
+    if (activeCycleIdRef.current === targetCycleId) {
+      setExcelData(nextAllCycleRows);
+      applyRowsToLocalDerivedState(nextAllCycleRows);
+    }
+    if (isClient) {
+      localStorage.setItem(getCycleStorageKey(targetCycleId, 'transactions'), JSON.stringify(nextAllCycleRows));
+    }
+    setCycles((prev) => {
+      const next = prev.map((c) => (c.id === targetCycleId ? updatedCycle : c));
+      if (isClient) localStorage.setItem('brokerage_v2_cycles', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const handleRestoreVersion = async (batch: ImportBatchMeta, version: ImportVersionRecord) => {
+    if (!version.snapshotRows) return;
+    const datasetId = batch.datasetId || batch.id;
+    const hasBilled = version.snapshotRows.some((r, idx) =>
+      billedTxIndex.has(getCanonicalTransactionId(r, idx))
+    );
+    const msg = hasBilled
+      ? `Restore "${batch.fileName}" to v${version.version}? Finalized brokerage bills and payment records will NOT be overwritten or reversed.`
+      : `Restore "${batch.fileName}" to v${version.version}?`;
+    if (typeof window !== 'undefined' && !window.confirm(msg)) return;
+
+    const targetCycleId = activeCycle.id;
+    const otherRows = excelData.filter((r) => r.__datasetId !== datasetId);
+    const restoredRows = version.snapshotRows.map((r) => ({ ...r, __datasetId: datasetId }));
+    const nextAllRows = [...otherRows, ...restoredRows];
+    const nowIso = new Date().toISOString();
+    const nextVerNum = (batch.version || 1) + 1;
+    const restoreRecord: ImportVersionRecord = {
+      version: nextVerNum,
+      fileName: `${version.fileName} (Restored v${version.version})`,
+      sheetNames: version.sheetNames,
+      reuploadedAt: nowIso,
+      addedCount: 0,
+      modifiedCount: 0,
+      missingCount: 0,
+      ambiguousCount: 0,
+      modifiedDiffs: [],
+      affectedBillRefs: [],
+      snapshotRows: restoredRows,
+    };
+
+    const updatedCycle: BillingCycle = {
+      ...activeCycle,
+      importHistory: (activeCycle.importHistory || []).map((b) =>
+        (b.datasetId || b.id) === datasetId
+          ? {
+              ...b,
+              lastUpdatedAt: nowIso,
+              transactionCount: restoredRows.length,
+              version: nextVerNum,
+              versions: [restoreRecord, ...(b.versions || [])],
+            }
+          : b
+      ),
+      updatedAt: nowIso,
+    };
+
+    if (isFirebaseConfigured()) {
+      const ok = await applyDatasetReuploadToFirestore(targetCycleId, restoredRows, [], updatedCycle);
+      if (!ok) {
+        setError('Failed to restore dataset version in Firestore.');
+        return;
+      }
+    }
+
+    if (activeCycleIdRef.current === targetCycleId) {
+      setExcelData(nextAllRows);
+      applyRowsToLocalDerivedState(nextAllRows);
+    }
+    if (isClient) {
+      localStorage.setItem(getCycleStorageKey(targetCycleId, 'transactions'), JSON.stringify(nextAllRows));
+    }
+    setCycles((prev) => {
+      const next = prev.map((c) => (c.id === targetCycleId ? updatedCycle : c));
+      if (isClient) localStorage.setItem('brokerage_v2_cycles', JSON.stringify(next));
+      return next;
+    });
   };
 
   const handleMillerChange = (miller: string) => {
@@ -240,22 +675,10 @@ export default function Home() {
         placeMatch = rowPlace === selectedShopLocation.toLowerCase();
       }
 
-      // Date range filter
-      let dateMatch = true;
-      if (fromDate || toDate) {
-        const rawDate = row['DATE'] || row['Date'];
-        let rowDate: Date | null = null;
-        if (typeof rawDate === 'number') {
-          rowDate = new Date(new Date(1899, 11, 30).getTime() + rawDate * 86400000);
-        } else if (rawDate) {
-          const parsed = new Date(rawDate);
-          if (!isNaN(parsed.getTime())) rowDate = parsed;
-        }
-        if (rowDate) {
-          if (fromDate && rowDate < fromDate) dateMatch = false;
-          if (toDate && rowDate > toDate) dateMatch = false;
-        }
-      }
+      // Date range filter (strict: invalid/unrecognized dates are excluded when range is active)
+      const rawDate = row['DATE'] ?? row['Date'] ?? row.date;
+      const rowDate = parseTransactionDate(rawDate);
+      const dateMatch = isDateInRange(rowDate, fromDate, toDate);
 
       return millerMatch && buyerMatch && placeMatch && dateMatch;
     });
@@ -275,21 +698,9 @@ export default function Home() {
         placeMatch = rowPlace === selectedShopLocation.toLowerCase();
       }
 
-      let dateMatch = true;
-      if (fromDate || toDate) {
-        const rawDate = row['DATE'] || row['Date'];
-        let rowDate: Date | null = null;
-        if (typeof rawDate === 'number') {
-          rowDate = new Date(new Date(1899, 11, 30).getTime() + rawDate * 86400000);
-        } else if (rawDate) {
-          const parsed = new Date(rawDate);
-          if (!isNaN(parsed.getTime())) rowDate = parsed;
-        }
-        if (rowDate) {
-          if (fromDate && rowDate < fromDate) dateMatch = false;
-          if (toDate && rowDate > toDate) dateMatch = false;
-        }
-      }
+      const rawDate = row['DATE'] ?? row['Date'] ?? row.date;
+      const rowDate = parseTransactionDate(rawDate);
+      const dateMatch = isDateInRange(rowDate, fromDate, toDate);
       return millerMatch && placeMatch && dateMatch;
     });
   };
@@ -413,7 +824,7 @@ export default function Home() {
 
   const filteredData = useMemo(() => getFilteredData(), [excelData, selectedMiller, selectedBuyer, fromDate, toDate]);
 
-  // Pre-built buyer list for the Generate All panel — miller+date filtered (same period as the preview)
+  // Pre-built buyer list for the Generate All panel — miller+date filtered (stable bill numbers)
   const buyerListForPanel = useMemo(() => {
     const source = getAllBuyerData();
     const grouped: Record<string, any[]> = {};
@@ -423,12 +834,17 @@ export default function Home() {
       if (!grouped[buyer]) grouped[buyer] = [];
       grouped[buyer].push(row);
     });
-    return Object.keys(grouped)
+    const sorted = Object.keys(grouped)
       .sort((a, b) => a.localeCompare(b))
-      .map((buyer, idx) => ({ buyer, billNo: idx + 1, rows: grouped[buyer] }));
-  }, [excelData, selectedMiller, fromDate, toDate]);
+      .map((buyer) => ({ partyName: buyer, buyer, rows: grouped[buyer] }));
+    return assignStableBillNumbers(sorted, generatedBills, 'buyer').map(({ buyer, billNo, rows }) => ({
+      buyer,
+      billNo,
+      rows,
+    }));
+  }, [excelData, selectedMiller, fromDate, toDate, generatedBills]);
 
-  // Pre-built miller list for the Generate All Miller PDFs panel
+  // Pre-built miller list for the Generate All Miller PDFs panel (stable bill numbers)
   const millerListForPanel = useMemo(() => {
     const source = getAllBuyerData(); // same filter: miller+date, no buyer filter
     const grouped: Record<string, any[]> = {};
@@ -438,10 +854,15 @@ export default function Home() {
       if (!grouped[miller]) grouped[miller] = [];
       grouped[miller].push(row);
     });
-    return Object.keys(grouped)
+    const sorted = Object.keys(grouped)
       .sort((a, b) => a.localeCompare(b))
-      .map((miller, idx) => ({ miller, billNo: idx + 1, rows: grouped[miller] }));
-  }, [excelData, selectedMiller, fromDate, toDate]);
+      .map((miller) => ({ partyName: miller, miller, rows: grouped[miller] }));
+    return assignStableBillNumbers(sorted, generatedBills, 'miller').map(({ miller, billNo, rows }) => ({
+      miller,
+      billNo,
+      rows,
+    }));
+  }, [excelData, selectedMiller, fromDate, toDate, generatedBills]);
   useEffect(() => {
   }, [filteredData, selectedBuyer, selectedMiller]);
 
@@ -466,6 +887,34 @@ export default function Home() {
   const totalAmount = useMemo(() => calculateTotalAmount(filteredData), [filteredData]);
   const totalCommission = useMemo(() => calculateTotalCommission(filteredData), [filteredData, commissionRate, commissionType, fixedRate]);
 
+  // Aggregate transactions across all uploaded cycles (deduplicated) for buyer-specific billing periods
+  const allCyclesTransactions = useMemo(() => {
+    if (!isClient) return excelData;
+    const seen = new Set<string>();
+    const combined: any[] = [];
+    const pushRows = (rows: any[]) => {
+      rows.forEach((r) => {
+        const key = r.__txDocId || r.__txFingerprint || JSON.stringify([r['DATE'], r['BUYER NAME'], r['MILLER NAME'], r['BILL NO']]);
+        if (!seen.has(key)) {
+          seen.add(key);
+          combined.push(r);
+        }
+      });
+    };
+    pushRows(excelData);
+    cycles.forEach((c) => {
+      if (c.id === activeCycle.id) return;
+      try {
+        const raw = localStorage.getItem(getCycleStorageKey(c.id, 'transactions'));
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) pushRows(parsed);
+        }
+      } catch {}
+    });
+    return combined;
+  }, [isClient, excelData, cycles, activeCycle.id]);
+
   return (
     <main className="container">
       <header className="header">
@@ -475,6 +924,30 @@ export default function Home() {
 
       {isClient ? (
         <>
+          <BillingCycleBar
+            cycles={cycles}
+            activeCycle={activeCycle}
+            transactionCount={excelData.length}
+            onSelectCycle={handleSelectCycle}
+            onCreateCycle={handleCreateCycle}
+            onStartReupload={(batch) => setReuploadTargetBatch(batch)}
+            onRestoreVersion={handleRestoreVersion}
+          />
+
+          {reuploadTargetBatch && (
+            <ReuploadModal
+              activeCycle={activeCycle}
+              targetBatch={reuploadTargetBatch}
+              existingCycleTransactions={excelData}
+              billedTxIndex={billedTxIndex}
+              commissionType={commissionType}
+              commissionRate={commissionRate}
+              fixedRate={fixedRate}
+              onConfirmReupload={handleConfirmReupload}
+              onClose={() => setReuploadTargetBatch(null)}
+            />
+          )}
+
           {/* Main Navigation Tabs */}
           <div style={{ display: 'flex', gap: '8px', marginBottom: '1.25rem', borderBottom: '2px solid rgba(255,255,255,0.1)', paddingBottom: '2px' }}>
             <button
@@ -527,11 +1000,15 @@ export default function Home() {
               companyGST={companyGST}
               places={places}
               showGstInPdf={showGstInPdf}
+              activeCycle={activeCycle}
+              allTransactions={allCyclesTransactions}
             />
           ) : (
             <div className="card">
               <h2>Import Your Data</h2>
             <ExcelImport
+              activeCycle={activeCycle}
+              existingTransactions={excelData}
               onDataImport={handleDataImport}
               onMappingExtracted={setBuyerShopLocMap}
             />
@@ -569,6 +1046,7 @@ export default function Home() {
                   onShopLocationChange={setSelectedShopLocation}
                   autoMappedShopLocation={selectedBuyer !== 'all' ? buyerShopLocMap[selectedBuyer.trim()] : undefined}
                   onDateRangeChange={handleDateRangeChange}
+                  activeCycle={activeCycle}
                 />
 
                 {/* ⚡ ENHANCED EXECUTIVE KPI STATS DASHBOARD CARDS */}
@@ -842,6 +1320,9 @@ export default function Home() {
                       showQRCode={showQRCode}
                       customQRImage={customQRImage}
                       showGstInPdf={showGstInPdf}
+                      activeCycle={activeCycle}
+                      generatedBills={generatedBills}
+                      onBillGenerated={handleBillGenerated}
                     />
                   ) : (
                     <DataPreviewBuyerSide
@@ -869,6 +1350,9 @@ export default function Home() {
                       showQRCode={showQRCode}
                       customQRImage={customQRImage}
                       showGstInPdf={showGstInPdf}
+                      activeCycle={activeCycle}
+                      generatedBills={generatedBills}
+                      onBillGenerated={handleBillGenerated}
                     />
                   )}
                 </div>

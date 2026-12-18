@@ -1,15 +1,69 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Security rules for Collection Status & Due List entries
+
+    // Legacy Collection Status & Due List entries (preserved as read/backup)
     match /collections/{docId} {
-      // Allow read access to collection entries
       allow read: if true;
-      
-      // Allow write/update access with basic payload verification
-      allow write: if request.resource.data != null;
+      allow create, update: if request.resource.data != null;
+      allow delete: if false;
     }
-    
+
+    // Independent Billing Cycles
+    match /billing_cycles/{cycleId} {
+      allow read: if true;
+      allow create, update: if request.resource.data != null;
+      allow delete: if false;
+
+      match /transactions/{transactionId} {
+        allow read: if true;
+        allow create, update: if request.resource.data != null;
+        allow delete: if true;
+      }
+
+      match /collection_entries/{entryId} {
+        allow read: if true;
+        allow create, update: if request.resource.data != null;
+        allow delete: if false;
+      }
+
+      match /generated_bills/{billId} {
+        allow read: if true;
+        allow create, update: if request.resource.data != null;
+        allow delete: if false;
+      }
+    }
+
+    // Permanent Buyer Identities, Buyer-Specific Cycles, Ledgers, Payments & Bills
+    match /buyers/{buyerId} {
+      allow read: if true;
+      allow create, update: if request.resource.data != null;
+      allow delete: if false;
+
+      match /billing_cycles/{cycleId} {
+        allow read: if true;
+        allow create, update: if request.resource.data != null;
+        allow delete: if false;
+      }
+
+      match /ledger/{entryId} {
+        allow read: if true;
+        allow create, update: if request.resource.data != null;
+        allow delete: if false;
+      }
+
+      match /payments/{paymentId} {
+        allow read: if true;
+        allow create, update: if request.resource.data != null;
+        allow delete: if false;
+      }
+
+      match /bills/{billId} {
+        allow read: if true;
+        allow create, update: if request.resource.data != null;
+        allow delete: if false;
+      }
+    }
+
   }
 }

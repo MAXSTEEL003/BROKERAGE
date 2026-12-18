@@ -1,13 +1,30 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import { 
-  getFirestore, 
-  Firestore, 
-  collection, 
-  doc, 
-  setDoc, 
-  getDoc, 
-  onSnapshot
+import {
+  getFirestore,
+  Firestore,
+  collection,
+  doc,
+  setDoc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  writeBatch,
+  serverTimestamp,
 } from 'firebase/firestore';
+import {
+  BillingCycle,
+  CycleCollectionEntriesData,
+  GeneratedBillRecord,
+  encodeFirestoreDocId,
+  buildTransactionDocId,
+  computeTransactionFingerprint,
+} from './billingCycles';
+import type {
+  BuyerBillingCycle,
+  BuyerDetailState,
+  BuyerLedgerEntry,
+  PaymentRecord,
+} from './buyerLedger';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "AIzaSyBc3358UvZuMDbvp1dMcayXcACNyjzcAW4",
@@ -19,7 +36,6 @@ const firebaseConfig = {
   measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || "G-2SETKFB2Z5"
 };
 
-// Check if Firebase config variables are present
 export const isFirebaseConfigured = (): boolean => {
   return Boolean(firebaseConfig.projectId && firebaseConfig.apiKey);
 };
@@ -47,124 +63,636 @@ export interface CollectionEntriesData {
   receivedAmountMap: Record<string, string>;
   paymentModeMap: Record<string, 'CHQEE' | 'CASH'>;
   paidTillMonthMap: Record<string, string>;
+  updatedAt?: string;
 }
 
-const COLLECTION_DOC_NAME = 'collection_master_entries';
+export interface CycleBuyerEntryDoc {
+  buyer: string;
+  paymentStatus?: 'Received' | 'Not Received';
+  customBillNo?: string;
+  remark?: string;
+  receivedAmountByPeriod?: Record<string, string>;
+  paymentMode?: 'CHQEE' | 'CASH';
+  paidTillMonth?: string;
+  migratedFromLegacy?: boolean;
+  createdAt?: string | null;
+  updatedAt: string;
+  lastPaymentAt?: string | null;
+}
+
+const LEGACY_COLLECTION_DOC_NAME = 'collection_master_entries';
+const BATCH_CHUNK_SIZE = 400;
+
+export function makeReceivedAmountMapKey(buyer: string, periodKey: string): string {
+  return `${buyer}::${periodKey}`;
+}
+
+export function parseReceivedAmountMapKey(mapKey: string): { buyer: string; periodKey: string } {
+  const sepIdx = mapKey.lastIndexOf('::');
+  if (sepIdx === -1) {
+    return { buyer: mapKey, periodKey: '__all__' };
+  }
+  return {
+    buyer: mapKey.slice(0, sepIdx),
+    periodKey: mapKey.slice(sepIdx + 2),
+  };
+}
 
 /**
- * Subscribe to real-time changes of all collection entries in Firestore
+ * Read-only fetch of the legacy collections/collection_master_entries document.
+ * Never modifies or deletes the legacy document.
  */
-export const subscribeToCollectionEntries = (
-  onData: (data: CollectionEntriesData) => void,
+export const fetchLegacyCollectionMasterEntries = async (): Promise<CollectionEntriesData | null> => {
+  if (!db) return null;
+  const docRef = doc(db, 'collections', LEGACY_COLLECTION_DOC_NAME);
+  const snap = await getDoc(docRef);
+  if (!snap.exists()) return null;
+  return snap.data() as CollectionEntriesData;
+};
+
+/**
+ * Subscribe to all billing cycles in Firestore.
+ */
+export const subscribeToBillingCycles = (
+  onData: (cycles: BillingCycle[]) => void,
   onError?: (err: Error) => void
 ) => {
   if (!db) return () => {};
-
-  const docRef = doc(db, 'collections', COLLECTION_DOC_NAME);
+  const colRef = collection(db, 'billing_cycles');
   return onSnapshot(
-    docRef,
+    colRef,
     (snapshot) => {
-      if (snapshot.exists()) {
-        const val = snapshot.data() as CollectionEntriesData;
-        onData({
-          paymentStatusMap: val.paymentStatusMap || {},
-          customBillNosMap: val.customBillNosMap || {},
-          remarksMap: val.remarksMap || {},
-          receivedAmountMap: val.receivedAmountMap || {},
-          paymentModeMap: val.paymentModeMap || {},
-          paidTillMonthMap: val.paidTillMonthMap || {},
-        });
-      } else {
-        onData({
-          paymentStatusMap: {},
-          customBillNosMap: {},
-          remarksMap: {},
-          receivedAmountMap: {},
-          paymentModeMap: {},
-          paidTillMonthMap: {},
-        });
-      }
+      const list: BillingCycle[] = [];
+      snapshot.forEach((d) => {
+        const val = d.data() as BillingCycle;
+        list.push({ ...val, id: val.id || d.id });
+      });
+      onData(list);
     },
     (error) => {
-      console.error('Firestore Collection Subscription Error:', error);
+      console.error('Firestore Billing Cycles Subscription Error:', error);
       if (onError) onError(error);
     }
   );
 };
 
 /**
- * Save updated maps to Firestore
+ * Create or update a billing cycle metadata document.
  */
-export const saveCollectionEntriesToFirestore = async (
-  data: Partial<CollectionEntriesData>
-): Promise<boolean> => {
-  if (!db) {
-    console.warn('Firestore is not configured. Saving only to LocalStorage.');
-    return false;
-  }
-
+export const saveBillingCycleToFirestore = async (cycle: BillingCycle): Promise<boolean> => {
+  if (!db) return false;
   try {
-    const docRef = doc(db, 'collections', COLLECTION_DOC_NAME);
+    const docRef = doc(db, 'billing_cycles', cycle.id);
     await setDoc(
       docRef,
       {
-        ...data,
+        ...cycle,
         updatedAt: new Date().toISOString(),
       },
       { merge: true }
     );
     return true;
   } catch (err) {
-    console.error('Failed to save collection entries to Firestore:', err);
+    console.error(`Failed to save billing cycle ${cycle.id}:`, err);
     return false;
   }
 };
 
 /**
- * Save single buyer entry update to Firestore
+ * Subscribe to transactions for a specific billing cycle.
  */
-export const saveBuyerEntryToFirestore = async (
+export const subscribeToCycleTransactions = (
+  cycleId: string,
+  onData: (rows: any[]) => void,
+  onError?: (err: Error) => void
+) => {
+  if (!db || !cycleId) return () => {};
+  const colRef = collection(db, 'billing_cycles', cycleId, 'transactions');
+  return onSnapshot(
+    colRef,
+    (snapshot) => {
+      const rows: Array<{ __rowIndex?: number; [key: string]: any }> = [];
+      snapshot.forEach((d) => {
+        const data = d.data();
+        rows.push({ ...data, __txDocId: d.id });
+      });
+      rows.sort((a, b) => (a.__rowIndex ?? 0) - (b.__rowIndex ?? 0));
+      onData(rows);
+    },
+    (error) => {
+      console.error(`Firestore Transactions Subscription Error (${cycleId}):`, error);
+      if (onError) onError(error);
+    }
+  );
+};
+
+/**
+ * Persist transactions for a specific billing cycle as individual documents
+ * in billing_cycles/{cycleId}/transactions/{transactionId}.
+ */
+export const saveCycleTransactionsToFirestore = async (
+  cycleId: string,
+  rows: any[],
+  mode: 'append' | 'replace'
+): Promise<boolean> => {
+  if (!db || !cycleId) return false;
+  try {
+    const colRef = collection(db, 'billing_cycles', cycleId, 'transactions');
+
+    if (mode === 'replace') {
+      const existingSnap = await getDocs(colRef);
+      const existingDocs = existingSnap.docs;
+      for (let i = 0; i < existingDocs.length; i += BATCH_CHUNK_SIZE) {
+        const batch = writeBatch(db);
+        existingDocs.slice(i, i + BATCH_CHUNK_SIZE).forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+    }
+
+    const fpCounts = new Map<string, number>();
+    for (let i = 0; i < rows.length; i += BATCH_CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      const chunk = rows.slice(i, i + BATCH_CHUNK_SIZE);
+      chunk.forEach((row, offset) => {
+        const rowIndex = i + offset;
+        const fp = row.__txFingerprint || computeTransactionFingerprint(row);
+        const count = fpCounts.get(fp) || 0;
+        fpCounts.set(fp, count + 1);
+        const docId = row.__txDocId || buildTransactionDocId(fp, count);
+        const docRef = doc(colRef, docId);
+
+        // Strip undefined values so Firestore setDoc never throws
+        const cleanRow: Record<string, any> = {};
+        Object.keys(row).forEach((k) => {
+          if (row[k] !== undefined && k !== '__txDocId') {
+            cleanRow[k] = row[k];
+          }
+        });
+        cleanRow.__txFingerprint = fp;
+        cleanRow.__rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : rowIndex;
+        cleanRow.cycleId = cycleId;
+
+        batch.set(docRef, cleanRow, { merge: true });
+      });
+      await batch.commit();
+    }
+    return true;
+  } catch (err) {
+    console.error(`Failed to save transactions for cycle ${cycleId}:`, err);
+    return false;
+  }
+};
+
+/**
+ * Subscribe to collection entries for a specific billing cycle.
+ */
+export const subscribeToCycleCollectionEntries = (
+  cycleId: string,
+  onData: (data: CycleCollectionEntriesData) => void,
+  onError?: (err: Error) => void
+) => {
+  if (!db || !cycleId) return () => {};
+  const colRef = collection(db, 'billing_cycles', cycleId, 'collection_entries');
+  return onSnapshot(
+    colRef,
+    (snapshot) => {
+      const result: CycleCollectionEntriesData = {
+        paymentStatusMap: {},
+        customBillNosMap: {},
+        remarksMap: {},
+        receivedAmountMap: {},
+        paymentModeMap: {},
+        paidTillMonthMap: {},
+      };
+
+      snapshot.forEach((d) => {
+        const entry = d.data() as CycleBuyerEntryDoc;
+        const buyer = entry.buyer;
+        if (!buyer) return;
+
+        if (entry.paymentStatus !== undefined) {
+          result.paymentStatusMap[buyer] = entry.paymentStatus;
+        }
+        if (entry.customBillNo !== undefined) {
+          result.customBillNosMap[buyer] = entry.customBillNo;
+        }
+        if (entry.remark !== undefined) {
+          result.remarksMap[buyer] = entry.remark;
+        }
+        if (entry.paymentMode !== undefined) {
+          result.paymentModeMap[buyer] = entry.paymentMode;
+        }
+        if (entry.paidTillMonth !== undefined) {
+          result.paidTillMonthMap[buyer] = entry.paidTillMonth;
+        }
+        if (entry.receivedAmountByPeriod) {
+          Object.entries(entry.receivedAmountByPeriod).forEach(([periodKey, val]) => {
+            result.receivedAmountMap[makeReceivedAmountMapKey(buyer, periodKey)] = val;
+          });
+        }
+      });
+
+      onData(result);
+    },
+    (error) => {
+      console.error(`Firestore Collection Subscription Error (${cycleId}):`, error);
+      if (onError) onError(error);
+    }
+  );
+};
+
+/**
+ * Save a single buyer's collection entry update scoped to a specific billing cycle.
+ */
+export const saveCycleBuyerEntryToFirestore = async (
+  cycleId: string,
   buyer: string,
   updates: {
     paymentStatus?: 'Received' | 'Not Received';
     customBillNo?: string;
     remark?: string;
-    receivedAmount?: { key: string; val: string };
+    receivedAmount?: { periodKey: string; val: string };
     paymentMode?: 'CHQEE' | 'CASH';
     paidTillMonth?: string;
+    createdAt?: string;
+    updatedAt?: string;
+    lastPaymentAt?: string;
   }
 ): Promise<boolean> => {
-  if (!db) return false;
-
+  if (!db || !cycleId || !buyer) return false;
   try {
-    const docRef = doc(db, 'collections', COLLECTION_DOC_NAME);
-    const updateObj: Record<string, any> = {};
+    const entryId = encodeFirestoreDocId(buyer);
+    const docRef = doc(db, 'billing_cycles', cycleId, 'collection_entries', entryId);
+    const nowIso = new Date().toISOString();
+    const payload: Record<string, any> = {
+      buyer,
+      updatedAt: updates.updatedAt || nowIso,
+      serverUpdatedAt: serverTimestamp(),
+    };
 
-    if (updates.paymentStatus !== undefined) {
-      updateObj.paymentStatusMap = { [buyer]: updates.paymentStatus };
-    }
-    if (updates.customBillNo !== undefined) {
-      updateObj.customBillNosMap = { [buyer]: updates.customBillNo };
-    }
-    if (updates.remark !== undefined) {
-      updateObj.remarksMap = { [buyer]: updates.remark };
-    }
+    if (updates.createdAt) payload.createdAt = updates.createdAt;
+    if (updates.lastPaymentAt) payload.lastPaymentAt = updates.lastPaymentAt;
+    if (updates.paymentStatus !== undefined) payload.paymentStatus = updates.paymentStatus;
+    if (updates.customBillNo !== undefined) payload.customBillNo = updates.customBillNo;
+    if (updates.remark !== undefined) payload.remark = updates.remark;
+    if (updates.paymentMode !== undefined) payload.paymentMode = updates.paymentMode;
+    if (updates.paidTillMonth !== undefined) payload.paidTillMonth = updates.paidTillMonth;
     if (updates.receivedAmount !== undefined) {
-      updateObj.receivedAmountMap = { [updates.receivedAmount.key]: updates.receivedAmount.val };
-    }
-    if (updates.paymentMode !== undefined) {
-      updateObj.paymentModeMap = { [buyer]: updates.paymentMode };
-    }
-    if (updates.paidTillMonth !== undefined) {
-      updateObj.paidTillMonthMap = { [buyer]: updates.paidTillMonth };
+      payload.receivedAmountByPeriod = {
+        [updates.receivedAmount.periodKey]: updates.receivedAmount.val,
+      };
     }
 
-    updateObj['updatedAt'] = new Date().toISOString();
-
-    await setDoc(docRef, updateObj, { merge: true });
+    await setDoc(docRef, payload, { merge: true });
     return true;
   } catch (err) {
-    console.error(`Failed to save buyer entry ${buyer} to Firestore:`, err);
+    console.error(`Failed to save buyer entry ${buyer} in cycle ${cycleId}:`, err);
+    return false;
+  }
+};
+
+/**
+ * Batch-save all collection entries for a specific billing cycle.
+ */
+export const saveCycleCollectionEntriesToFirestore = async (
+  cycleId: string,
+  data: CycleCollectionEntriesData
+): Promise<boolean> => {
+  if (!db || !cycleId) return false;
+  try {
+    const byBuyer = new Map<string, CycleBuyerEntryDoc>();
+    const now = new Date().toISOString();
+
+    const ensure = (buyer: string): CycleBuyerEntryDoc => {
+      let existing = byBuyer.get(buyer);
+      if (!existing) {
+        existing = { buyer, updatedAt: now };
+        byBuyer.set(buyer, existing);
+      }
+      return existing;
+    };
+
+    Object.entries(data.paymentStatusMap).forEach(([b, v]) => { ensure(b).paymentStatus = v; });
+    Object.entries(data.customBillNosMap).forEach(([b, v]) => { ensure(b).customBillNo = v; });
+    Object.entries(data.remarksMap).forEach(([b, v]) => { ensure(b).remark = v; });
+    Object.entries(data.paymentModeMap).forEach(([b, v]) => { ensure(b).paymentMode = v; });
+    Object.entries(data.paidTillMonthMap).forEach(([b, v]) => { ensure(b).paidTillMonth = v; });
+    Object.entries(data.receivedAmountMap).forEach(([mapKey, val]) => {
+      const { buyer, periodKey } = parseReceivedAmountMapKey(mapKey);
+      const entry = ensure(buyer);
+      if (!entry.receivedAmountByPeriod) entry.receivedAmountByPeriod = {};
+      entry.receivedAmountByPeriod[periodKey] = val;
+    });
+
+    const entries = Array.from(byBuyer.values());
+    const colRef = collection(db, 'billing_cycles', cycleId, 'collection_entries');
+    for (let i = 0; i < entries.length; i += BATCH_CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      entries.slice(i, i + BATCH_CHUNK_SIZE).forEach((entry) => {
+        const docRef = doc(colRef, encodeFirestoreDocId(entry.buyer));
+        batch.set(docRef, entry, { merge: true });
+      });
+      await batch.commit();
+    }
+    return true;
+  } catch (err) {
+    console.error(`Failed to save collection entries for cycle ${cycleId}:`, err);
+    return false;
+  }
+};
+
+/**
+ * Subscribe to generated bills for a specific billing cycle.
+ */
+export const subscribeToCycleGeneratedBills = (
+  cycleId: string,
+  onData: (bills: Record<string, GeneratedBillRecord>) => void,
+  onError?: (err: Error) => void
+) => {
+  if (!db || !cycleId) return () => {};
+  const colRef = collection(db, 'billing_cycles', cycleId, 'generated_bills');
+  return onSnapshot(
+    colRef,
+    (snapshot) => {
+      const map: Record<string, GeneratedBillRecord> = {};
+      snapshot.forEach((d) => {
+        const val = d.data() as GeneratedBillRecord;
+        map[val.id || d.id] = val;
+      });
+      onData(map);
+    },
+    (error) => {
+      console.error(`Firestore Generated Bills Subscription Error (${cycleId}):`, error);
+      if (onError) onError(error);
+    }
+  );
+};
+
+/**
+ * Persist a generated bill record for a specific billing cycle.
+ */
+export const saveCycleGeneratedBillToFirestore = async (
+  cycleId: string,
+  bill: GeneratedBillRecord
+): Promise<boolean> => {
+  if (!db || !cycleId) return false;
+  try {
+    const docRef = doc(db, 'billing_cycles', cycleId, 'generated_bills', bill.id);
+    await setDoc(docRef, bill, { merge: true });
+    return true;
+  } catch (err) {
+    console.error(`Failed to save generated bill ${bill.id} in cycle ${cycleId}:`, err);
+    return false;
+  }
+};
+
+/**
+ * Lazy-load a single buyer's permanent billing cycles, ledger, payments, and bills.
+ */
+export const loadBuyerDetailFromFirestore = async (
+  buyerId: string,
+  buyerName: string
+): Promise<BuyerDetailState | null> => {
+  if (!db || !buyerId) return null;
+  try {
+    const buyerRef = doc(db, 'buyers', buyerId);
+    const [buyerSnap, cyclesSnap, ledgerSnap, paymentsSnap, billsSnap] = await Promise.all([
+      getDoc(buyerRef),
+      getDocs(collection(db, 'buyers', buyerId, 'billing_cycles')),
+      getDocs(collection(db, 'buyers', buyerId, 'ledger')),
+      getDocs(collection(db, 'buyers', buyerId, 'payments')),
+      getDocs(collection(db, 'buyers', buyerId, 'bills')),
+    ]);
+
+    const buyerData = buyerSnap.exists() ? buyerSnap.data() : {};
+    const cycles: BuyerBillingCycle[] = [];
+    cyclesSnap.forEach((d) => cycles.push(d.data() as BuyerBillingCycle));
+
+    const ledger: BuyerLedgerEntry[] = [];
+    ledgerSnap.forEach((d) => ledger.push(d.data() as BuyerLedgerEntry));
+
+    const payments: PaymentRecord[] = [];
+    paymentsSnap.forEach((d) => payments.push(d.data() as PaymentRecord));
+
+    const bills: Record<string, GeneratedBillRecord> = {};
+    billsSnap.forEach((d) => {
+      const b = d.data() as GeneratedBillRecord;
+      bills[b.id || d.id] = b;
+    });
+
+    return {
+      buyerId,
+      buyerName: buyerData.buyerName || buyerName,
+      cycles,
+      ledger,
+      payments,
+      bills,
+      timestamps: {
+        createdAt: buyerData.createdAt ?? null,
+        updatedAt: buyerData.updatedAt ?? null,
+        lastPaymentAt: buyerData.lastPaymentAt ?? null,
+      },
+    };
+  } catch (err) {
+    console.error(`Failed to load buyer detail for ${buyerId}:`, err);
+    return null;
+  }
+};
+
+/**
+ * Atomically create a buyer-specific billing cycle, generated bill, and debit ledger entry.
+ */
+export const createBuyerCycleAndBillAtomically = async (
+  buyerId: string,
+  buyerName: string,
+  cycle: BuyerBillingCycle,
+  bill: GeneratedBillRecord,
+  ledgerEntry: BuyerLedgerEntry
+): Promise<boolean> => {
+  if (!db || !buyerId) return false;
+  try {
+    const batch = writeBatch(db);
+    const nowIso = new Date().toISOString();
+
+    const buyerRef = doc(db, 'buyers', buyerId);
+    batch.set(
+      buyerRef,
+      {
+        buyerId,
+        buyerName,
+        updatedAt: nowIso,
+        serverUpdatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    const cycleRef = doc(db, 'buyers', buyerId, 'billing_cycles', cycle.id);
+    batch.set(cycleRef, { ...cycle, serverUpdatedAt: serverTimestamp() }, { merge: true });
+
+    const billRef = doc(db, 'buyers', buyerId, 'bills', bill.id);
+    batch.set(billRef, { ...bill, serverCreatedAt: serverTimestamp() }, { merge: true });
+
+    const ledgerRef = doc(db, 'buyers', buyerId, 'ledger', ledgerEntry.id);
+    batch.set(ledgerRef, { ...ledgerEntry, serverTimestamp: serverTimestamp() }, { merge: true });
+
+    await batch.commit();
+    return true;
+  } catch (err) {
+    console.error(`Failed to atomically create buyer cycle & bill for ${buyerId}:`, err);
+    return false;
+  }
+};
+
+/**
+ * Atomically record a payment, update allocated buyer billing cycles, and write credit ledger entry.
+ */
+export const recordBuyerPaymentAtomically = async (
+  buyerId: string,
+  buyerName: string,
+  payment: PaymentRecord,
+  ledgerEntry: BuyerLedgerEntry,
+  updatedCycles: BuyerBillingCycle[]
+): Promise<boolean> => {
+  if (!db || !buyerId) return false;
+  try {
+    const batch = writeBatch(db);
+    const nowIso = new Date().toISOString();
+
+    const buyerRef = doc(db, 'buyers', buyerId);
+    batch.set(
+      buyerRef,
+      {
+        buyerId,
+        buyerName,
+        updatedAt: nowIso,
+        lastPaymentAt: payment.recordedAt,
+        serverUpdatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    const paymentRef = doc(db, 'buyers', buyerId, 'payments', payment.id);
+    batch.set(paymentRef, { ...payment, serverTimestamp: serverTimestamp() }, { merge: true });
+
+    const ledgerRef = doc(db, 'buyers', buyerId, 'ledger', ledgerEntry.id);
+    batch.set(ledgerRef, { ...ledgerEntry, serverTimestamp: serverTimestamp() }, { merge: true });
+
+    const firestore = db;
+    updatedCycles.forEach((c) => {
+      const cycleRef = doc(firestore, 'buyers', buyerId, 'billing_cycles', c.id);
+      batch.set(cycleRef, { ...c, updatedAt: nowIso, lastPaymentAt: payment.recordedAt }, { merge: true });
+    });
+
+    await batch.commit();
+    return true;
+  } catch (err) {
+    console.error(`Failed to atomically record buyer payment for ${buyerId}:`, err);
+    return false;
+  }
+};
+
+/**
+ * Save a single ledger entry (e.g. adjustment or correction) idempotently.
+ */
+export const saveBuyerLedgerEntryToFirestore = async (
+  buyerId: string,
+  buyerName: string,
+  entry: BuyerLedgerEntry
+): Promise<boolean> => {
+  if (!db || !buyerId) return false;
+  try {
+    const batch = writeBatch(db);
+    const nowIso = new Date().toISOString();
+    batch.set(
+      doc(db, 'buyers', buyerId),
+      { buyerId, buyerName, updatedAt: nowIso, serverUpdatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    batch.set(
+      doc(db, 'buyers', buyerId, 'ledger', entry.id),
+      { ...entry, serverTimestamp: serverTimestamp() },
+      { merge: true }
+    );
+    await batch.commit();
+    return true;
+  } catch (err) {
+    console.error(`Failed to save ledger entry for ${buyerId}:`, err);
+    return false;
+  }
+};
+
+/**
+ * Commit re-uploaded transaction updates/additions and cycle version metadata.
+ * Never touches collection_entries, generated_bills, buyer ledgers, or other cycles.
+ */
+export const applyDatasetReuploadToFirestore = async (
+  cycleId: string,
+  rowsToUpsert: any[],
+  rowIdsToDelete: string[],
+  updatedCycle: BillingCycle
+): Promise<boolean> => {
+  if (!db || !cycleId) return false;
+  try {
+    const colRef = collection(db, 'billing_cycles', cycleId, 'transactions');
+
+    // Delete unbilled transactions excluded by corrected worksheet/date selection
+    for (let i = 0; i < rowIdsToDelete.length; i += BATCH_CHUNK_SIZE) {
+      const delBatch = writeBatch(db);
+      rowIdsToDelete.slice(i, i + BATCH_CHUNK_SIZE).forEach((txId) => {
+        delBatch.delete(doc(colRef, txId));
+      });
+      await delBatch.commit();
+    }
+
+    if (rowsToUpsert.length === 0) {
+      const cycleRef = doc(db, 'billing_cycles', cycleId);
+      await setDoc(
+        cycleRef,
+        {
+          ...updatedCycle,
+          updatedAt: new Date().toISOString(),
+          serverUpdatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      return true;
+    }
+
+    for (let i = 0; i < rowsToUpsert.length; i += BATCH_CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      const chunk = rowsToUpsert.slice(i, i + BATCH_CHUNK_SIZE);
+      chunk.forEach((row, offset) => {
+        const docId =
+          row.__txDocId ||
+          buildTransactionDocId(row.__txFingerprint || computeTransactionFingerprint(row), i + offset);
+        const cleanRow: Record<string, any> = {};
+        Object.keys(row).forEach((k) => {
+          if (row[k] !== undefined && k !== '__txDocId') {
+            cleanRow[k] = row[k];
+          }
+        });
+        cleanRow.cycleId = cycleId;
+        cleanRow.serverUpdatedAt = serverTimestamp();
+        batch.set(doc(colRef, docId), cleanRow, { merge: true });
+      });
+
+      // Include cycle metadata update in the final chunk for atomicity
+      if (i + BATCH_CHUNK_SIZE >= rowsToUpsert.length) {
+        batch.set(
+          doc(db, 'billing_cycles', cycleId),
+          {
+            ...updatedCycle,
+            updatedAt: new Date().toISOString(),
+            serverUpdatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+      await batch.commit();
+    }
+    return true;
+  } catch (err) {
+    console.error(`Failed to apply dataset re-upload for cycle ${cycleId}:`, err);
     return false;
   }
 };

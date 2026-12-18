@@ -1,12 +1,19 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { format } from 'date-fns';
 import '../styles/DataPreviewB.css';
+import {
+  BillingCycle,
+  GeneratedBillRecord,
+  encodeFirestoreDocId,
+  normalizePartyName,
+  sanitizeFilenamePart,
+} from '../lib/billingCycles';
+import { formatDisplayDate } from '../lib/dateUtils';
 
-interface BankDetails {
+export interface BankDetails {
   accName: string;
   accNo: string;
   bankName: string;
@@ -14,7 +21,7 @@ interface BankDetails {
   upi: string;
 }
 
-const DEFAULT_BANK: BankDetails = {
+export const DEFAULT_BANK: BankDetails = {
   accName: 'THEJAS CANVASING',
   accNo: '50200113540016',
   bankName: 'HDFC Bank',
@@ -47,6 +54,9 @@ interface Props {
   showQRCode?: boolean;
   customQRImage?: string | null;
   showGstInPdf?: boolean;
+  activeCycle: BillingCycle;
+  generatedBills: Record<string, GeneratedBillRecord>;
+  onBillGenerated: (bill: GeneratedBillRecord) => void;
 }
 
 const findQuantityField = (row: any) => {
@@ -65,19 +75,10 @@ const findAmountField = (row: any) => {
   return 0;
 };
 
-const formatDate = (value: any): string => {
-  if (typeof value === 'number') {
-    const excelEpoch = new Date(1899, 11, 30);
-    const parsed = new Date(excelEpoch.getTime() + value * 86400000);
-    return format(parsed, 'dd-MM-yyyy');
-  }
-  const parsed = new Date(value);
-  if (!isNaN(parsed.getTime())) return format(parsed, 'dd-MM-yyyy');
-  return String(value);
-};
+const formatDate = (value: any): string => formatDisplayDate(value);
 
 // ── Shared helper: build calculated rows for any slice of data ──
-const buildRows = (
+export const buildRows = (
   data: any[],
   commissionType: 'percentage' | 'fixed',
   commissionRate: number,
@@ -123,7 +124,7 @@ const buildRows = (
   });
 
 // ── Core PDF builder — used by both single-export and bulk generation ──
-const buildBuyerPDF = async (params: {
+export const buildBuyerPDF = async (params: {
   companyHeader: string;
   billNo: string | number;
   billDate: string;
@@ -676,6 +677,9 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
   showQRCode = true,
   customQRImage,
   showGstInPdf = true,
+  activeCycle,
+  generatedBills,
+  onBillGenerated,
 }) => {
   const [currentPage, setCurrentPage] = useState(1);
   const rowsPerPage = 10;
@@ -694,6 +698,20 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
   const [doneBuyers, setDoneBuyers] = useState<Set<string>>(new Set());
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfProgress, setPdfProgress] = useState('');
+
+  // Reset transient panel progress and sync doneBuyers from persisted generatedBills on cycle switch
+  useEffect(() => {
+    const nextDone = new Set<string>();
+    Object.values(generatedBills).forEach((b) => {
+      if (b.side === 'buyer' && b.cycleId === activeCycle.id) {
+        nextDone.add(b.partyName);
+      }
+    });
+    setDoneBuyers(nextDone);
+    setPdfProgress('');
+    setGeneratingBuyer(null);
+    setCurrentPage(1);
+  }, [activeCycle.id, generatedBills]);
 
   // Unique list of places extracted from current dataset for modal selection
   const placesListForModal = useMemo(() => {
@@ -767,45 +785,62 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
 
     const safeBuyer =
       selectedBuyer && selectedBuyer !== 'all'
-        ? selectedBuyer.replace(/[^a-z0-9]/gi, '_')
+        ? sanitizeFilenamePart(selectedBuyer, 40)
         : 'AllBuyers';
 
-    doc.save(`${safeBuyer}.pdf`);
+    doc.save(`Buyer_${safeBuyer}_${activeCycle.shortLabel}.pdf`);
   };
 
-  // ── Generate a single buyer's PDF ──
+  // ── Generate or re-download a single buyer's PDF ──
   const generateOneBuyer = async (
     buyer: string,
     billNo: number,
     buyerRows: ReturnType<typeof buildRows>,
-    rawRows?: any[]
+    rawRows?: any[],
+    existingBill?: GeneratedBillRecord
   ) => {
     setGeneratingBuyer(buyer);
-    const buyerQty = buyerRows.reduce((s, r) => s + parseFloat(r.quantity), 0);
-    const buyerComm = buyerRows.reduce((s, r) => s + parseFloat(r.commission), 0);
+    const useSnapshot = Boolean(existingBill);
+    const finalBillNo = existingBill ? existingBill.billNo : billNo;
+    const finalBillDate = existingBill ? existingBill.billDate : userBillDate;
+    const finalPeriod = existingBill ? existingBill.periodOfBilling : periodOfBilling;
+    const finalRows = existingBill?.rowsSnapshot ? (existingBill.rowsSnapshot as ReturnType<typeof buildRows>) : buyerRows;
+    const finalShowGst = existingBill ? existingBill.showGstInPdf : showGstInPdf;
+
+    const buyerQty = useSnapshot && existingBill
+      ? existingBill.totalQuantity
+      : finalRows.reduce((s, r) => s + parseFloat(r.quantity), 0);
+    const buyerComm = useSnapshot && existingBill
+      ? existingBill.totalCommission
+      : finalRows.reduce((s, r) => s + parseFloat(r.commission), 0);
+    const buyerAmt = useSnapshot && existingBill
+      ? existingBill.totalAmount
+      : finalRows.reduce((s, r) => s + parseFloat(r.amount), 0);
 
     // Extract shop location for THIS specific buyer
-    let buyerShopLoc = selectedShopLoc || '';
-    const sourceRows = (rawRows && rawRows.length > 0)
-      ? rawRows
-      : data.filter(r => (r['BUYER NAME'] || r['BUYER'] || '').toString().replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase() === buyer.toLowerCase());
+    let buyerShopLoc = existingBill?.shopLoc || selectedShopLoc || '';
+    if (!buyerShopLoc) {
+      const sourceRows = (rawRows && rawRows.length > 0)
+        ? rawRows
+        : data.filter(r => (r['BUYER NAME'] || r['BUYER'] || '').toString().replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase() === buyer.toLowerCase());
 
-    for (const r of sourceRows) {
-      const loc = r['SHOP LOC'] || r['SHOP LOCATION'] || r['PLACE'] || r['LOCATION'] || r['CITY'] || r['ROAD'] || r['TOWN'] || '';
-      if (loc && String(loc).trim()) {
-        buyerShopLoc = String(loc).trim();
-        break;
+      for (const r of sourceRows) {
+        const loc = r['SHOP LOC'] || r['SHOP LOCATION'] || r['PLACE'] || r['LOCATION'] || r['CITY'] || r['ROAD'] || r['TOWN'] || '';
+        if (loc && String(loc).trim()) {
+          buyerShopLoc = String(loc).trim();
+          break;
+        }
       }
     }
 
     const doc = await buildBuyerPDF({
       companyHeader: companyName,
-      billNo,
-      billDate: userBillDate,
-      periodOfBilling,
+      billNo: finalBillNo,
+      billDate: finalBillDate,
+      periodOfBilling: finalPeriod,
       buyerName: buyer,
       shopLoc: buyerShopLoc,
-      rows: buyerRows,
+      rows: finalRows,
       totalQuantity: buyerQty,
       totalCommission: buyerComm,
       bank: bankDetails ?? DEFAULT_BANK,
@@ -814,10 +849,38 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
       companyGST: companyGST,
       showQRCode: showQRCode,
       customQRImage: customQRImage,
-      showGstInPdf: showGstInPdf,
+      showGstInPdf: finalShowGst,
     });
-    const safeFileName = buyer.replace(/[^a-z0-9]/gi, '_').substring(0, 40);
-    doc.save(`Bill_${String(billNo).padStart(3, '0')}_${safeFileName}.pdf`);
+    const safeFileName = sanitizeFilenamePart(buyer, 40);
+    doc.save(`Buyer_Bill_${String(finalBillNo).padStart(3, '0')}_${safeFileName}_${activeCycle.shortLabel}.pdf`);
+
+    const gstAmount = finalShowGst ? buyerComm * 0.18 : 0;
+    const normKey = normalizePartyName(buyer);
+    const billId = `buyer_${encodeFirestoreDocId(normKey)}`;
+    onBillGenerated({
+      id: billId,
+      cycleId: activeCycle.id,
+      side: 'buyer',
+      partyName: buyer,
+      normalizedPartyKey: normKey,
+      billNo: finalBillNo,
+      billDate: finalBillDate,
+      periodOfBilling: finalPeriod,
+      shopLoc: buyerShopLoc,
+      totalQuantity: buyerQty,
+      totalAmount: buyerAmt,
+      totalCommission: buyerComm,
+      gstAmount,
+      totalAfterGst: buyerComm + gstAmount,
+      showGstInPdf: finalShowGst,
+      commissionType: existingBill?.commissionType || commissionType,
+      commissionRate: existingBill?.commissionRate ?? commissionRate,
+      fixedRate: existingBill?.fixedRate ?? fixedRate,
+      generatedAt: existingBill?.generatedAt || new Date().toISOString(),
+      downloadCount: (existingBill?.downloadCount || 0) + 1,
+      rowsSnapshot: finalRows.map((r) => ({ ...r, buyer: r.buyer || buyer, miller: r.miller || '' })),
+    });
+
     setGeneratingBuyer(null);
     setDoneBuyers(prev => new Set(prev).add(buyer));
   };
@@ -825,22 +888,30 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
   // ── Open buyer-list panel ──
   const handleGenerateAllPDFs = () => {
     if (data.length === 0) return;
-    setDoneBuyers(new Set());
     setShowBuyerList(true);
   };
 
-  // ── Generate ALL from within the panel ──
+  // ── Generate ALL pending buyers from within the panel ──
   const handleGenerateAllInPanel = async () => {
     if (pdfLoading) return;
+    const pending = buyerList.filter(({ buyer }) => {
+      const billId = `buyer_${encodeFirestoreDocId(normalizePartyName(buyer))}`;
+      return !generatedBills[billId] && !doneBuyers.has(buyer);
+    });
+    if (pending.length === 0) {
+      setPdfProgress(`✅ All ${buyerList.length} bills are already generated for ${activeCycle.shortLabel}. Use Re-download on any row if needed.`);
+      return;
+    }
     setPdfLoading(true);
-    setDoneBuyers(new Set());
-    for (const { buyer, billNo, rows } of buyerList) {
-      setPdfProgress(`Generating ${billNo}/${buyerList.length}: ${buyer}`);
+    let count = 0;
+    for (const { buyer, billNo, rows } of pending) {
+      count++;
+      setPdfProgress(`Generating ${count}/${pending.length}: ${buyer}`);
       await generateOneBuyer(buyer, billNo, buildRows(rows, commissionType, commissionRate, fixedRate), rows);
       await new Promise(res => setTimeout(res, 300));
     }
     setPdfLoading(false);
-    setPdfProgress(`✅ Done — ${buyerList.length} PDF${buyerList.length !== 1 ? 's' : ''} generated`);
+    setPdfProgress(`✅ Done — ${pending.length} new PDF${pending.length !== 1 ? 's' : ''} generated for ${activeCycle.shortLabel}`);
   };
 
   return (
@@ -913,11 +984,14 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
           {/* Buyer list */}
           <div style={{ flex: 1, overflowY: 'auto', padding: '1rem 1.5rem' }}>
             {buyerList.map(({ buyer, billNo, rows }) => {
-              const isDone = doneBuyers.has(buyer);
+              const billId = `buyer_${encodeFirestoreDocId(normalizePartyName(buyer))}`;
+              const existingBill = generatedBills[billId];
+              const isDone = Boolean(existingBill) || doneBuyers.has(buyer);
               const isGenerating = generatingBuyer === buyer;
               const buyerRows = buildRows(rows, commissionType, commissionRate, fixedRate);
-              const qty = buyerRows.reduce((s, r) => s + parseFloat(r.quantity), 0);
-              const comm = buyerRows.reduce((s, r) => s + parseFloat(r.commission), 0);
+              const qty = existingBill ? existingBill.totalQuantity : buyerRows.reduce((s, r) => s + parseFloat(r.quantity), 0);
+              const comm = existingBill ? existingBill.totalCommission : buyerRows.reduce((s, r) => s + parseFloat(r.commission), 0);
+              const displayBillNo = existingBill ? existingBill.billNo : billNo;
               return (
                 <div key={buyer} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -943,7 +1017,7 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
                     background: 'linear-gradient(135deg,#3b82f6,#8b5cf6)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     fontSize: '12px', fontWeight: 700, color: '#fff', flexShrink: 0,
-                  }}>{billNo}</span>
+                  }}>{displayBillNo}</span>
 
                   {/* Buyer info */}
                   <div style={{ flex: 1, marginLeft: '0.875rem' }}>
@@ -953,12 +1027,26 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
                     </p>
                   </div>
 
-                  {/* Status / Generate button */}
+                  {/* Status / Generate or Re-download button */}
                   {isDone ? (
-                    <span style={{ fontSize: '18px' }}>✅</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '16px' }}>✅</span>
+                      <button
+                        onClick={() => generateOneBuyer(buyer, displayBillNo, buyerRows, rows, existingBill)}
+                        disabled={isGenerating || pdfLoading}
+                        style={{
+                          background: '#0f766e',
+                          color: '#fff', border: 'none', borderRadius: '7px',
+                          padding: '6px 12px', fontSize: '12px', fontWeight: 700,
+                          cursor: (isGenerating || pdfLoading) ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        {isGenerating ? '⏳ …' : '⬇ Re-download'}
+                      </button>
+                    </div>
                   ) : (
                     <button
-                      onClick={() => generateOneBuyer(buyer, billNo, buyerRows, rows)}
+                      onClick={() => generateOneBuyer(buyer, displayBillNo, buyerRows, rows)}
                       disabled={isGenerating || pdfLoading}
                       style={{
                         background: isGenerating ? '#334155' : '#155724',
@@ -1305,7 +1393,7 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
                     showQRCode: dueListIncludeQRCode,
                   });
                   const suffix = isAll ? '_All' : `_${dueListSelectedPlaces.filter(p => p !== 'all').slice(0, 3).join('_').replace(/[^a-z0-9]/gi, '_')}`;
-                  doc.save(`Brokerage_Due_List${suffix}.pdf`);
+                  doc.save(`Buyer_Brokerage_Due_List_${activeCycle.shortLabel}${suffix}.pdf`);
                 }}
                 style={{
                   padding: '8px 20px', borderRadius: '8px', border: 'none',

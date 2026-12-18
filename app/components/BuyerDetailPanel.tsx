@@ -1,0 +1,1394 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
+import {
+  BankDetails,
+  DEFAULT_BANK,
+  buildBuyerPDF,
+  buildRows,
+} from './DataPreviewB';
+import {
+  BillingCycle,
+  GeneratedBillRecord,
+  encodeFirestoreDocId,
+  normalizePartyName,
+} from '../lib/billingCycles';
+import {
+  BuyerBillingCycle,
+  BuyerBillingFrequency,
+  BuyerDetailState,
+  BuyerLedgerEntry,
+  PaymentRecord,
+  allocatePaymentToCycles,
+  buildBuyerPdfFilename,
+  buildWhatsAppShareMessage,
+  calculateRowBrokerage,
+  computeFilteredLedgerSummary,
+  computePeriodEndDate,
+  formatBuyerCycleLabels,
+  formatKolkataTimestamp,
+  getPermanentBuyerId,
+  recomputeLedgerRunningBalances,
+  selectUnbilledTransactionsForBuyerCycle,
+} from '../lib/buyerLedger';
+import {
+  createBuyerCycleAndBillAtomically,
+  isFirebaseConfigured,
+  loadBuyerDetailFromFirestore,
+  recordBuyerPaymentAtomically,
+  saveBuyerLedgerEntryToFirestore,
+} from '../lib/firebase';
+
+interface BuyerDetailPanelProps {
+  buyerName: string;
+  buyerPlace: string;
+  activeCycle: BillingCycle;
+  allTransactions: any[];
+  commissionType: 'fixed' | 'percentage';
+  commissionRate: number;
+  fixedRate: number;
+  companyName: string;
+  bankDetails?: BankDetails;
+  companyPhone?: string;
+  companyPAN?: string;
+  companyGST?: string;
+  showGstInPdf?: boolean;
+  initialTimestamps?: {
+    createdAt: string | null;
+    updatedAt: string | null;
+    lastPaymentAt: string | null;
+  };
+  externalLedgerTick?: number;
+}
+
+const getBuyerLocalStorageKey = (buyerId: string) => `brokerage_v2_buyer_${buyerId}`;
+
+export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
+  buyerName,
+  buyerPlace,
+  activeCycle,
+  allTransactions,
+  commissionType,
+  commissionRate,
+  fixedRate,
+  companyName,
+  bankDetails,
+  companyPhone,
+  companyPAN,
+  companyGST,
+  showGstInPdf = true,
+  initialTimestamps,
+  externalLedgerTick = 0,
+}) => {
+  const buyerId = useMemo(() => getPermanentBuyerId(buyerName), [buyerName]);
+  const [activeTab, setActiveTab] = useState<'ledger' | 'cycles' | 'bills'>('ledger');
+  const [loading, setLoading] = useState(false);
+
+  const [detailState, setDetailState] = useState<BuyerDetailState>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(getBuyerLocalStorageKey(buyerId));
+        if (raw) return JSON.parse(raw) as BuyerDetailState;
+      } catch {}
+    }
+    return {
+      buyerId,
+      buyerName,
+      cycles: [],
+      ledger: [],
+      payments: [],
+      bills: {},
+      timestamps: initialTimestamps || {
+        createdAt: null,
+        updatedAt: null,
+        lastPaymentAt: null,
+      },
+    };
+  });
+
+  // Persist to localStorage whenever detailState changes
+  const saveLocalState = (next: BuyerDetailState) => {
+    setDetailState(next);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(getBuyerLocalStorageKey(buyerId), JSON.stringify(next));
+    }
+  };
+
+  // Reload from localStorage if external table edit appended a ledger entry
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(getBuyerLocalStorageKey(buyerId));
+      if (raw) {
+        setDetailState(JSON.parse(raw) as BuyerDetailState);
+      }
+    } catch {}
+  }, [buyerId, externalLedgerTick]);
+
+  // Lazy-load from Firestore once on expand
+  useEffect(() => {
+    let cancelled = false;
+    if (!isFirebaseConfigured()) return;
+    setLoading(true);
+    loadBuyerDetailFromFirestore(buyerId, buyerName)
+      .then((remote) => {
+        if (cancelled || !remote) return;
+        setDetailState((prev) => {
+          const mergedLedgerMap = new Map<string, BuyerLedgerEntry>();
+          prev.ledger.forEach((e) => mergedLedgerMap.set(e.id, e));
+          remote.ledger.forEach((e) => mergedLedgerMap.set(e.id, e));
+
+          const mergedCyclesMap = new Map<string, BuyerBillingCycle>();
+          prev.cycles.forEach((c) => mergedCyclesMap.set(c.id, c));
+          remote.cycles.forEach((c) => mergedCyclesMap.set(c.id, c));
+
+          const mergedPaymentsMap = new Map<string, PaymentRecord>();
+          prev.payments.forEach((p) => mergedPaymentsMap.set(p.id, p));
+          remote.payments.forEach((p) => mergedPaymentsMap.set(p.id, p));
+
+          const next: BuyerDetailState = {
+            buyerId,
+            buyerName: remote.buyerName || prev.buyerName,
+            cycles: Array.from(mergedCyclesMap.values()),
+            ledger: recomputeLedgerRunningBalances(Array.from(mergedLedgerMap.values())),
+            payments: Array.from(mergedPaymentsMap.values()),
+            bills: { ...prev.bills, ...remote.bills },
+            timestamps: {
+              createdAt: remote.timestamps.createdAt || prev.timestamps.createdAt || initialTimestamps?.createdAt || null,
+              updatedAt: remote.timestamps.updatedAt || prev.timestamps.updatedAt || initialTimestamps?.updatedAt || null,
+              lastPaymentAt: remote.timestamps.lastPaymentAt || prev.timestamps.lastPaymentAt || initialTimestamps?.lastPaymentAt || null,
+            },
+          };
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(getBuyerLocalStorageKey(buyerId), JSON.stringify(next));
+          }
+          return next;
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [buyerId, buyerName]);
+
+  // ── Ledger Filters & Payment Form State ──
+  const [ledgerFromDate, setLedgerFromDate] = useState('');
+  const [ledgerToDate, setLedgerToDate] = useState('');
+  const [ledgerCycleFilter, setLedgerCycleFilter] = useState('all');
+
+  const [showPaymentForm, setShowPaymentForm] = useState(false);
+  const [payAmount, setPayAmount] = useState('');
+  const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [payMode, setPayMode] = useState<'CASH' | 'CHQEE'>('CASH');
+  const [payStrategy, setPayStrategy] = useState<'oldest_first' | 'specific' | 'multiple'>('oldest_first');
+  const [selectedAllocCycleIds, setSelectedAllocCycleIds] = useState<string[]>([]);
+  const [payEntryKind, setPayEntryKind] = useState<'payment' | 'adjustment'>('payment');
+  const [payRemarks, setPayRemarks] = useState('');
+
+  // ── Create Billing Cycle Form State ──
+  const [showCreateCycleForm, setShowCreateCycleForm] = useState(false);
+  const [freq, setFreq] = useState<BuyerBillingFrequency>('monthly');
+  const [cycleStartDate, setCycleStartDate] = useState(
+    `${activeCycle.startYear}-${String(activeCycle.startMonth).padStart(2, '0')}-01`
+  );
+  const [cycleEndDate, setCycleEndDate] = useState(() =>
+    computePeriodEndDate(
+      `${activeCycle.startYear}-${String(activeCycle.startMonth).padStart(2, '0')}-01`,
+      'monthly'
+    )
+  );
+  const [cycleIsGst, setCycleIsGst] = useState(false);
+  const [cycleBillNo, setCycleBillNo] = useState('');
+  const [cycleBillDate, setCycleBillDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [cycleError, setCycleError] = useState('');
+
+  // ── Preview Modal & WhatsApp Notice State ──
+  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewTitle, setPreviewTitle] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
+
+  // Clean up blob URL on unmount or change
+  useEffect(() => {
+    return () => {
+      if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl);
+    };
+  }, [previewPdfUrl]);
+
+  // Ledger summary & filtered view
+  const ledgerSummary = useMemo(
+    () => computeFilteredLedgerSummary(detailState.ledger, ledgerFromDate, ledgerToDate, ledgerCycleFilter),
+    [detailState.ledger, ledgerFromDate, ledgerToDate, ledgerCycleFilter]
+  );
+
+  const overallTotals = useMemo(() => {
+    const ordered = recomputeLedgerRunningBalances(detailState.ledger);
+    const totalBilled = ordered.reduce((s, e) => s + (e.debit || 0), 0);
+    const totalPaid = ordered.reduce((s, e) => s + (e.credit || 0), 0);
+    const outstanding = Math.round((totalBilled - totalPaid) * 100) / 100;
+    return { totalBilled, totalPaid, outstanding };
+  }, [detailState.ledger]);
+
+  // Allocation preview for payment form
+  const allocationPreview = useMemo(() => {
+    const amt = parseFloat(payAmount) || 0;
+    if (amt <= 0 || payEntryKind === 'adjustment') {
+      return { allocations: [], unallocatedAmount: amt };
+    }
+    return allocatePaymentToCycles(amt, detailState.cycles, payStrategy, selectedAllocCycleIds);
+  }, [payAmount, payEntryKind, detailState.cycles, payStrategy, selectedAllocCycleIds]);
+
+  // Transaction preview for Create Billing Cycle form
+  const cycleTxSelection = useMemo(() => {
+    return selectUnbilledTransactionsForBuyerCycle(
+      allTransactions,
+      buyerName,
+      cycleStartDate,
+      cycleEndDate,
+      detailState.cycles
+    );
+  }, [allTransactions, buyerName, cycleStartDate, cycleEndDate, detailState.cycles]);
+
+  const cyclePreviewTotals = useMemo(() => {
+    let totalQty = 0;
+    let totalAmt = 0;
+    let baseComm = 0;
+    cycleTxSelection.unbilledRows.forEach(({ row }) => {
+      const calc = calculateRowBrokerage(row, commissionType, commissionRate, fixedRate);
+      totalQty += calc.qty;
+      totalAmt += calc.amt;
+      baseComm += calc.commission;
+    });
+    const gstAmt = cycleIsGst ? baseComm * 0.18 : 0;
+    return {
+      totalQty,
+      totalAmt,
+      baseComm,
+      gstAmt,
+      totalPayable: baseComm + gstAmt,
+    };
+  }, [cycleTxSelection.unbilledRows, commissionType, commissionRate, fixedRate, cycleIsGst]);
+
+  const handleFrequencyChange = (nextFreq: BuyerBillingFrequency) => {
+    setFreq(nextFreq);
+    if (nextFreq !== 'custom') {
+      setCycleEndDate(computePeriodEndDate(cycleStartDate, nextFreq));
+    }
+  };
+
+  const handleStartDateChange = (nextStart: string) => {
+    setCycleStartDate(nextStart);
+    if (freq !== 'custom') {
+      setCycleEndDate(computePeriodEndDate(nextStart, freq));
+    }
+  };
+
+  // ── Create Buyer Billing Cycle & Bill Atomically ──
+  const handleCreateBuyerCycle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCycleError('');
+    if (!cycleStartDate || !cycleEndDate || cycleEndDate < cycleStartDate) {
+      setCycleError('End date must be on or after start date.');
+      return;
+    }
+    if (cycleTxSelection.unbilledRows.length === 0) {
+      setCycleError('No unbilled transactions found for this buyer in the selected date range.');
+      return;
+    }
+
+    const existingBillNos = Object.values(detailState.bills).map((b) => Number(b.billNo) || 0);
+    const nextNo = cycleBillNo.trim()
+      ? parseInt(cycleBillNo.trim(), 10)
+      : (existingBillNos.length > 0 ? Math.max(...existingBillNos) + 1 : 1);
+
+    if (isNaN(nextNo) || nextNo <= 0) {
+      setCycleError('Bill number must be a positive number.');
+      return;
+    }
+
+    const { periodLabel, shortLabel } = formatBuyerCycleLabels(cycleStartDate, cycleEndDate);
+    const cycleId = `bcycle_${cycleStartDate}_${cycleEndDate}_${Date.now()}`;
+    const billId = `buyer_${encodeFirestoreDocId(normalizePartyName(buyerName))}_${cycleId}`;
+    const nowIso = new Date().toISOString();
+
+    const rawRows = cycleTxSelection.unbilledRows.map((x) => x.row);
+    const builtRows = buildRows(rawRows, commissionType, commissionRate, fixedRate);
+
+    const newCycle: BuyerBillingCycle = {
+      id: cycleId,
+      buyerId,
+      buyerName,
+      frequency: freq,
+      periodLabel,
+      shortLabel,
+      startDate: cycleStartDate,
+      endDate: cycleEndDate,
+      transactionIds: cycleTxSelection.unbilledRows.map((x) => x.txId),
+      commissionType,
+      commissionRate,
+      fixedRate,
+      isGst: cycleIsGst,
+      billId,
+      billNo: nextNo,
+      totalQuantity: cyclePreviewTotals.totalQty,
+      totalAmount: cyclePreviewTotals.totalAmt,
+      brokerageAmount: cyclePreviewTotals.baseComm,
+      gstAmount: cyclePreviewTotals.gstAmt,
+      totalPayable: cyclePreviewTotals.totalPayable,
+      receivedAmount: 0,
+      outstandingBalance: cyclePreviewTotals.totalPayable,
+      billingStatus: 'Billed',
+      paymentStatus: 'Unpaid',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      lastPaymentAt: null,
+    };
+
+    const newBill: GeneratedBillRecord = {
+      id: billId,
+      cycleId,
+      side: 'buyer',
+      partyName: buyerName,
+      normalizedPartyKey: normalizePartyName(buyerName),
+      billNo: nextNo,
+      billDate: cycleBillDate,
+      periodOfBilling: periodLabel,
+      shopLoc: buyerPlace !== '-' ? buyerPlace : '',
+      totalQuantity: cyclePreviewTotals.totalQty,
+      totalAmount: cyclePreviewTotals.totalAmt,
+      totalCommission: cyclePreviewTotals.baseComm,
+      gstAmount: cyclePreviewTotals.gstAmt,
+      totalAfterGst: cyclePreviewTotals.totalPayable,
+      showGstInPdf: cycleIsGst && showGstInPdf,
+      commissionType,
+      commissionRate,
+      fixedRate,
+      generatedAt: nowIso,
+      downloadCount: 0,
+      rowsSnapshot: builtRows.map((r) => ({ ...r, buyer: r.buyer || buyerName, miller: r.miller || '' })),
+    };
+
+    const ledgerEntry: BuyerLedgerEntry = {
+      id: `led_bill_${billId}`,
+      buyerId,
+      buyerName,
+      billingCycleId: cycleId,
+      billId,
+      billNo: nextNo,
+      entryDate: cycleBillDate,
+      recordedAt: nowIso,
+      entryType: 'bill_generated',
+      particulars: `Brokerage Bill #${nextNo} (${periodLabel})`,
+      debit: Math.round(cyclePreviewTotals.totalPayable * 100) / 100,
+      credit: 0,
+      paymentMode: cycleIsGst ? 'CHQEE' : 'CASH',
+      runningBalance: 0,
+      remarks: `${cycleTxSelection.unbilledRows.length} txns`,
+      idempotencyKey: `led_bill_${billId}`,
+    };
+
+    const nextLedger = recomputeLedgerRunningBalances([...detailState.ledger, ledgerEntry]);
+    const nextState: BuyerDetailState = {
+      ...detailState,
+      cycles: [...detailState.cycles, newCycle],
+      ledger: nextLedger,
+      bills: { ...detailState.bills, [billId]: newBill },
+      timestamps: {
+        createdAt: detailState.timestamps.createdAt || nowIso,
+        updatedAt: nowIso,
+        lastPaymentAt: detailState.timestamps.lastPaymentAt,
+      },
+    };
+    saveLocalState(nextState);
+    setShowCreateCycleForm(false);
+    setCycleBillNo('');
+    setActionNotice(`Created billing cycle ${periodLabel} with Bill #${nextNo}.`);
+
+    if (isFirebaseConfigured()) {
+      await createBuyerCycleAndBillAtomically(buyerId, buyerName, newCycle, newBill, ledgerEntry);
+    }
+  };
+
+  // ── Record Payment / Adjustment Atomically ──
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = parseFloat(payAmount);
+    if (isNaN(amt) || amt === 0) return;
+
+    const nowIso = new Date().toISOString();
+
+    if (payEntryKind === 'adjustment') {
+      const isCredit = amt > 0;
+      const entryId = `led_adj_${Date.now()}`;
+      const adjEntry: BuyerLedgerEntry = {
+        id: entryId,
+        buyerId,
+        buyerName,
+        entryDate: payDate,
+        recordedAt: nowIso,
+        entryType: 'adjustment',
+        particulars: isCredit ? 'Financial Adjustment (Credit)' : 'Financial Adjustment / Reversal (Debit)',
+        debit: isCredit ? 0 : Math.abs(amt),
+        credit: isCredit ? amt : 0,
+        paymentMode: payMode,
+        runningBalance: 0,
+        remarks: payRemarks || 'Manual adjustment',
+        idempotencyKey: entryId,
+      };
+      const nextLedger = recomputeLedgerRunningBalances([...detailState.ledger, adjEntry]);
+      saveLocalState({
+        ...detailState,
+        ledger: nextLedger,
+        timestamps: {
+          createdAt: detailState.timestamps.createdAt || nowIso,
+          updatedAt: nowIso,
+          lastPaymentAt: detailState.timestamps.lastPaymentAt,
+        },
+      });
+      setShowPaymentForm(false);
+      setPayAmount('');
+      setPayRemarks('');
+      if (isFirebaseConfigured()) {
+        await saveBuyerLedgerEntryToFirestore(buyerId, buyerName, adjEntry);
+      }
+      return;
+    }
+
+    if (amt < 0) return;
+    const { allocations, unallocatedAmount } = allocationPreview;
+    const allocMap = new Map(allocations.map((a) => [a.cycleId, a.allocatedAmount]));
+
+    const updatedCycles: BuyerBillingCycle[] = [];
+    const nextCycles = detailState.cycles.map((c) => {
+      const add = allocMap.get(c.id) || 0;
+      if (add <= 0) return c;
+      const nextRecv = Math.round((c.receivedAmount + add) * 100) / 100;
+      const nextOut = Math.max(0, Math.round((c.totalPayable - nextRecv) * 100) / 100);
+      const nextPayStatus: BuyerBillingCycle['paymentStatus'] =
+        nextOut <= 0.01 ? 'Paid' : nextRecv > 0 ? 'Partial' : 'Unpaid';
+      const updated: BuyerBillingCycle = {
+        ...c,
+        receivedAmount: nextRecv,
+        outstandingBalance: nextOut,
+        paymentStatus: nextPayStatus,
+        updatedAt: nowIso,
+        lastPaymentAt: nowIso,
+      };
+      updatedCycles.push(updated);
+      return updated;
+    });
+
+    const paymentId = `pay_${Date.now()}`;
+    const paymentRecord: PaymentRecord = {
+      id: paymentId,
+      buyerId,
+      buyerName,
+      amount: amt,
+      paymentDate: payDate,
+      recordedAt: nowIso,
+      paymentMode: payMode,
+      strategy: payStrategy,
+      allocations,
+      unallocatedAmount,
+      remarks: payRemarks,
+    };
+
+    const allocSummary = allocations.length > 0
+      ? `Allocated to Bill ${allocations.map((a) => `#${a.billNo} (₹${a.allocatedAmount.toFixed(2)})`).join(', ')}`
+      : 'Unallocated Payment';
+    const isPartial = allocations.some((a) => {
+      const c = updatedCycles.find((uc) => uc.id === a.cycleId);
+      return c && c.outstandingBalance > 0.01;
+    });
+
+    const ledgerEntry: BuyerLedgerEntry = {
+      id: `led_${paymentId}`,
+      buyerId,
+      buyerName,
+      billingCycleId: allocations.length === 1 ? allocations[0].cycleId : undefined,
+      billId: allocations.length === 1 ? allocations[0].billId : undefined,
+      billNo: allocations.length > 0 ? allocations.map((a) => a.billNo).join(', ') : '-',
+      entryDate: payDate,
+      recordedAt: nowIso,
+      entryType: isPartial ? 'partial_payment' : 'payment_received',
+      particulars: `Payment Received (${payMode}) · ${allocSummary}`,
+      debit: 0,
+      credit: amt,
+      paymentMode: payMode,
+      runningBalance: 0,
+      remarks: payRemarks,
+      idempotencyKey: `led_${paymentId}`,
+    };
+
+    const nextLedger = recomputeLedgerRunningBalances([...detailState.ledger, ledgerEntry]);
+    saveLocalState({
+      ...detailState,
+      cycles: nextCycles,
+      ledger: nextLedger,
+      payments: [...detailState.payments, paymentRecord],
+      timestamps: {
+        createdAt: detailState.timestamps.createdAt || nowIso,
+        updatedAt: nowIso,
+        lastPaymentAt: nowIso,
+      },
+    });
+
+    setShowPaymentForm(false);
+    setPayAmount('');
+    setPayRemarks('');
+    setActionNotice(`Recorded payment of ₹${amt.toFixed(2)}.`);
+
+    if (isFirebaseConfigured()) {
+      await recordBuyerPaymentAtomically(buyerId, buyerName, paymentRecord, ledgerEntry, updatedCycles);
+    }
+  };
+
+  // ── Export Ledger PDF ──
+  const handleExportLedgerPDF = () => {
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    doc.setFontSize(15);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`${companyName.toUpperCase()} — BUYER LEDGER`, pageWidth / 2, 36, { align: 'center' });
+    doc.setFontSize(10);
+    doc.text(`Buyer: ${buyerName} (${buyerPlace})`, 40, 58);
+    doc.text(
+      `Period: ${ledgerFromDate || 'Beginning'} to ${ledgerToDate || 'Present'} | Cycle: ${ledgerCycleFilter}`,
+      40,
+      74
+    );
+    doc.text(
+      `Opening: ₹${ledgerSummary.openingBalance.toFixed(2)} | Debit: ₹${ledgerSummary.totalDebit.toFixed(2)} | Credit: ₹${ledgerSummary.totalCredit.toFixed(2)} | Closing: ₹${ledgerSummary.closingBalance.toFixed(2)}`,
+      40,
+      90
+    );
+
+    autoTable(doc, {
+      startY: 106,
+      head: [['Date & Time', 'Particulars', 'Bill No', 'Debit', 'Credit', 'Balance', 'Remarks']],
+      body: ledgerSummary.filteredEntries.map((e) => [
+        `${e.entryDate}\n(${formatKolkataTimestamp(e.recordedAt)})`,
+        e.particulars,
+        String(e.billNo || '-'),
+        e.debit ? e.debit.toFixed(2) : '-',
+        e.credit ? e.credit.toFixed(2) : '-',
+        e.runningBalance.toFixed(2),
+        e.remarks || '-',
+      ]),
+      styles: { fontSize: 8 },
+    });
+
+    doc.save(`Ledger_${buyerName.replace(/[^a-z0-9]/gi, '_')}.pdf`);
+  };
+
+  // ── Export Ledger Excel ──
+  const handleExportLedgerExcel = () => {
+    const rows = [
+      {
+        'Date & Time': 'Summary',
+        Particulars: `Opening Balance: ${ledgerSummary.openingBalance.toFixed(2)} | Closing Balance: ${ledgerSummary.closingBalance.toFixed(2)}`,
+        'Bill No.': '',
+        Debit: ledgerSummary.totalDebit.toFixed(2),
+        Credit: ledgerSummary.totalCredit.toFixed(2),
+        Balance: ledgerSummary.closingBalance.toFixed(2),
+        Remarks: `Filter: ${ledgerFromDate || 'All'} to ${ledgerToDate || 'All'}`,
+      },
+      ...ledgerSummary.filteredEntries.map((e) => ({
+        'Date & Time': `${e.entryDate} (${formatKolkataTimestamp(e.recordedAt)})`,
+        Particulars: e.particulars,
+        'Bill No.': e.billNo || '-',
+        Debit: e.debit.toFixed(2),
+        Credit: e.credit.toFixed(2),
+        Balance: e.runningBalance.toFixed(2),
+        Remarks: e.remarks || '',
+      })),
+    ];
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Buyer Ledger');
+    XLSX.writeFile(wb, `Ledger_${buyerName.replace(/[^a-z0-9]/gi, '_')}.xlsx`);
+  };
+
+  // ── Build jsPDF for a saved bill snapshot ──
+  const buildPdfFromBillRecord = async (bill: GeneratedBillRecord): Promise<jsPDF> => {
+    const rows = (bill.rowsSnapshot || []) as ReturnType<typeof buildRows>;
+    return buildBuyerPDF({
+      companyHeader: companyName,
+      billNo: bill.billNo,
+      billDate: bill.billDate,
+      periodOfBilling: bill.periodOfBilling,
+      buyerName: bill.partyName,
+      shopLoc: bill.shopLoc || (buyerPlace !== '-' ? buyerPlace : ''),
+      rows,
+      totalQuantity: bill.totalQuantity,
+      totalCommission: bill.totalCommission,
+      bank: bankDetails ?? DEFAULT_BANK,
+      companyPhone,
+      companyPAN,
+      companyGST,
+      showQRCode: true,
+      showGstInPdf: bill.showGstInPdf,
+    });
+  };
+
+  const handlePreviewBill = async (bill: GeneratedBillRecord) => {
+    const doc = await buildPdfFromBillRecord(bill);
+    const blob = doc.output('blob');
+    const url = URL.createObjectURL(blob);
+    if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl);
+    setPreviewTitle(`Bill #${bill.billNo} — ${bill.partyName} (${bill.periodOfBilling})`);
+    setPreviewPdfUrl(url);
+  };
+
+  const handleDownloadBill = async (bill: GeneratedBillRecord) => {
+    const cycle = detailState.cycles.find((c) => c.id === bill.cycleId);
+    const shortLabel = cycle?.shortLabel || activeCycle.shortLabel;
+    const doc = await buildPdfFromBillRecord(bill);
+    doc.save(buildBuyerPdfFilename(bill.billNo, bill.partyName, shortLabel));
+  };
+
+  const handleShareWhatsApp = async (bill: GeneratedBillRecord) => {
+    const cycle = detailState.cycles.find((c) => c.id === bill.cycleId);
+    const shortLabel = cycle?.shortLabel || activeCycle.shortLabel;
+    const fileName = buildBuyerPdfFilename(bill.billNo, bill.partyName, shortLabel);
+    const doc = await buildPdfFromBillRecord(bill);
+    const blob = doc.output('blob');
+    const file = new File([blob], fileName, { type: 'application/pdf' });
+    const message = buildWhatsAppShareMessage(
+      bill.partyName,
+      bill.periodOfBilling,
+      bill.billNo,
+      bill.totalAfterGst
+    );
+
+    const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
+    if (nav?.canShare && nav.canShare({ files: [file] })) {
+      try {
+        await nav.share({
+          files: [file],
+          title: `Brokerage Bill #${bill.billNo}`,
+          text: message,
+        });
+        return;
+      } catch {
+        // Fall through to desktop fallback if user cancels or share fails
+      }
+    }
+
+    // Desktop fallback: download PDF + open WhatsApp Web with prefilled text
+    doc.save(fileName);
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    setActionNotice(`Downloaded "${fileName}". WhatsApp Web opened — please attach the downloaded PDF manually.`);
+  };
+
+  const billsList = useMemo(() => {
+    return Object.values(detailState.bills).sort((a, b) => (b.billNo || 0) - (a.billNo || 0));
+  }, [detailState.bills]);
+
+  const [selectedBillId, setSelectedBillId] = useState<string>('');
+  const activeSelectedBill = useMemo(() => {
+    if (billsList.length === 0) return null;
+    return billsList.find((b) => b.id === selectedBillId) || billsList[0];
+  }, [billsList, selectedBillId]);
+
+  const handleReconstructOrGenerateActiveBill = async () => {
+    const startDateStr = `${activeCycle.startYear}-${String(activeCycle.startMonth).padStart(2, '0')}-01`;
+    const endDay = new Date(activeCycle.endYear, activeCycle.endMonth, 0).getDate();
+    const endDateStr = `${activeCycle.endYear}-${String(activeCycle.endMonth).padStart(2, '0')}-${String(endDay).padStart(2, '0')}`;
+
+    const { unbilledRows } = selectUnbilledTransactionsForBuyerCycle(
+      allTransactions,
+      buyerName,
+      startDateStr,
+      endDateStr,
+      detailState.cycles
+    );
+
+    if (unbilledRows.length === 0) {
+      setActionNotice(`Cannot reconstruct bill: no unbilled transactions found for ${buyerName} in ${activeCycle.periodLabel}.`);
+      return;
+    }
+
+    const rawRows = unbilledRows.map((x) => x.row);
+    let totalQty = 0;
+    let totalAmt = 0;
+    let baseComm = 0;
+    rawRows.forEach((r) => {
+      const calc = calculateRowBrokerage(r, commissionType, commissionRate, fixedRate);
+      totalQty += calc.qty;
+      totalAmt += calc.amt;
+      baseComm += calc.commission;
+    });
+
+    const billId = `buyer_${encodeFirestoreDocId(normalizePartyName(buyerName))}_${activeCycle.id}`;
+    if (detailState.bills[billId]) {
+      setSelectedBillId(billId);
+      return;
+    }
+
+    const existingNos = billsList.map((b) => Number(b.billNo) || 0);
+    const nextNo = existingNos.length > 0 ? Math.max(...existingNos) + 1 : 1;
+    const nowIso = new Date().toISOString();
+    const todayStr = nowIso.slice(0, 10);
+    const builtRows = buildRows(rawRows, commissionType, commissionRate, fixedRate);
+
+    const newCycle: BuyerBillingCycle = {
+      id: activeCycle.id,
+      buyerId,
+      buyerName,
+      frequency: 'custom',
+      periodLabel: activeCycle.periodLabel,
+      shortLabel: activeCycle.shortLabel,
+      startDate: startDateStr,
+      endDate: endDateStr,
+      transactionIds: unbilledRows.map((x) => x.txId),
+      commissionType,
+      commissionRate,
+      fixedRate,
+      isGst: showGstInPdf,
+      billId,
+      billNo: nextNo,
+      totalQuantity: totalQty,
+      totalAmount: totalAmt,
+      brokerageAmount: baseComm,
+      gstAmount: 0,
+      totalPayable: baseComm,
+      receivedAmount: 0,
+      outstandingBalance: baseComm,
+      billingStatus: 'Billed',
+      paymentStatus: 'Unpaid',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      lastPaymentAt: null,
+    };
+
+    const newBill: GeneratedBillRecord = {
+      id: billId,
+      cycleId: activeCycle.id,
+      side: 'buyer',
+      partyName: buyerName,
+      normalizedPartyKey: normalizePartyName(buyerName),
+      billNo: nextNo,
+      billDate: todayStr,
+      periodOfBilling: activeCycle.periodLabel,
+      shopLoc: buyerPlace !== '-' ? buyerPlace : '',
+      totalQuantity: totalQty,
+      totalAmount: totalAmt,
+      totalCommission: baseComm,
+      gstAmount: 0,
+      totalAfterGst: baseComm,
+      showGstInPdf: false,
+      commissionType,
+      commissionRate,
+      fixedRate,
+      generatedAt: nowIso,
+      downloadCount: 0,
+      rowsSnapshot: builtRows.map((r) => ({ ...r, buyer: r.buyer || buyerName, miller: r.miller || '' })),
+    };
+
+    const ledgerId = `led_bill_${billId}`;
+    const alreadyHasLedger = detailState.ledger.some((e) => e.id === ledgerId);
+    const ledgerEntry: BuyerLedgerEntry = {
+      id: ledgerId,
+      buyerId,
+      buyerName,
+      billingCycleId: activeCycle.id,
+      billId,
+      billNo: nextNo,
+      entryDate: todayStr,
+      recordedAt: nowIso,
+      entryType: 'bill_generated',
+      particulars: `Brokerage Bill #${nextNo} (${activeCycle.periodLabel})`,
+      debit: Math.round(baseComm * 100) / 100,
+      credit: 0,
+      paymentMode: 'CASH',
+      runningBalance: 0,
+      remarks: `Generated from ${unbilledRows.length} verified txns`,
+      idempotencyKey: ledgerId,
+    };
+
+    const nextLedger = alreadyHasLedger
+      ? detailState.ledger
+      : recomputeLedgerRunningBalances([...detailState.ledger, ledgerEntry]);
+    const nextCycles = detailState.cycles.some((c) => c.id === newCycle.id)
+      ? detailState.cycles
+      : [...detailState.cycles, newCycle];
+
+    saveLocalState({
+      ...detailState,
+      cycles: nextCycles,
+      ledger: nextLedger,
+      bills: { ...detailState.bills, [billId]: newBill },
+      timestamps: {
+        createdAt: detailState.timestamps.createdAt || nowIso,
+        updatedAt: nowIso,
+        lastPaymentAt: detailState.timestamps.lastPaymentAt,
+      },
+    });
+    setSelectedBillId(billId);
+    setActionNotice(`Generated Bill #${nextNo} for ${activeCycle.periodLabel}.`);
+
+    if (isFirebaseConfigured()) {
+      await createBuyerCycleAndBillAtomically(buyerId, buyerName, newCycle, newBill, ledgerEntry);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        background: 'rgba(15, 23, 42, 0.96)',
+        borderTop: '1px solid rgba(59, 130, 246, 0.35)',
+        padding: '1rem 1.25rem',
+        color: '#f8fafc',
+        fontSize: '12.5px',
+      }}
+    >
+      {/* 1. BROKERAGE BILL ACTIONS — ALWAYS VISIBLE */}
+      <div
+        style={{
+          background: 'rgba(30, 41, 59, 0.85)',
+          border: '1px solid rgba(59, 130, 246, 0.35)',
+          borderRadius: '8px',
+          padding: '0.75rem 0.95rem',
+          marginBottom: '0.75rem',
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '0.75rem',
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.6rem' }}>
+            <strong style={{ color: '#93c5fd', fontSize: '13px' }}>Brokerage Bill Actions</strong>
+            {billsList.length > 1 && (
+              <select
+                aria-label="Select Brokerage Bill"
+                value={activeSelectedBill?.id || ''}
+                onChange={(e) => setSelectedBillId(e.target.value)}
+                style={{ padding: '3px 8px', borderRadius: '5px', background: '#0f172a', color: '#f8fafc', border: '1px solid #334155', fontSize: '12px' }}
+              >
+                {billsList.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    Bill #{b.billNo} — {b.periodOfBilling}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {activeSelectedBill ? (
+            <div style={{ fontSize: '12px', color: '#e2e8f0' }}>
+              Bill No: <strong>#{activeSelectedBill.billNo}</strong> · Period: <strong>{activeSelectedBill.periodOfBilling}</strong> · Brokerage: <strong style={{ color: '#fbbf24' }}>₹{activeSelectedBill.totalAfterGst.toFixed(2)}</strong>
+            </div>
+          ) : (
+            <div style={{ fontSize: '12px', color: '#fbbf24' }}>
+              No saved brokerage bill snapshot exists for {buyerName} in {activeCycle.periodLabel}.
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
+          {!activeSelectedBill && (
+            <button
+              type="button"
+              onClick={handleReconstructOrGenerateActiveBill}
+              style={{ padding: '6px 11px', borderRadius: '6px', background: '#d97706', color: '#fff', border: 'none', fontWeight: 700, fontSize: '12px', cursor: 'pointer' }}
+            >
+              Generate / Reconstruct Bill
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!activeSelectedBill}
+            onClick={() => activeSelectedBill && handlePreviewBill(activeSelectedBill)}
+            style={{
+              padding: '6px 11px',
+              borderRadius: '6px',
+              background: activeSelectedBill ? '#334155' : '#1e293b',
+              color: activeSelectedBill ? '#f8fafc' : '#64748b',
+              border: '1px solid rgba(148,163,184,0.3)',
+              fontWeight: 600,
+              fontSize: '12px',
+              cursor: activeSelectedBill ? 'pointer' : 'not-allowed',
+            }}
+          >
+            Preview PDF
+          </button>
+          <button
+            type="button"
+            disabled={!activeSelectedBill}
+            onClick={() => activeSelectedBill && handleDownloadBill(activeSelectedBill)}
+            style={{
+              padding: '6px 11px',
+              borderRadius: '6px',
+              background: activeSelectedBill ? '#2563eb' : '#1e293b',
+              color: activeSelectedBill ? '#fff' : '#64748b',
+              border: 'none',
+              fontWeight: 700,
+              fontSize: '12px',
+              cursor: activeSelectedBill ? 'pointer' : 'not-allowed',
+            }}
+          >
+            Download PDF
+          </button>
+          <button
+            type="button"
+            disabled={!activeSelectedBill}
+            onClick={() => activeSelectedBill && handleShareWhatsApp(activeSelectedBill)}
+            style={{
+              padding: '6px 11px',
+              borderRadius: '6px',
+              background: activeSelectedBill ? '#16a34a' : '#1e293b',
+              color: activeSelectedBill ? '#fff' : '#64748b',
+              border: 'none',
+              fontWeight: 700,
+              fontSize: '12px',
+              cursor: activeSelectedBill ? 'pointer' : 'not-allowed',
+            }}
+          >
+            Share via WhatsApp
+          </button>
+        </div>
+      </div>
+
+      {/* 2. ENTRY INFORMATION */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '0.75rem',
+          marginBottom: '0.85rem',
+          paddingBottom: '0.65rem',
+          borderBottom: '1px solid rgba(255,255,255,0.08)',
+        }}
+      >
+        <div>
+          <strong style={{ fontSize: '13.5px', color: '#60a5fa' }}>Entry Information — {buyerName}</strong>
+          <span style={{ marginLeft: '10px', color: '#94a3b8', fontSize: '11.5px' }}>
+            ID: <code>{buyerId}</code> · {loading ? 'Syncing…' : 'Ready'}
+          </span>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', fontSize: '11px', color: '#94a3b8' }}>
+          <span>Original Entry (IST): <strong style={{ color: '#e2e8f0' }}>{formatKolkataTimestamp(detailState.timestamps.createdAt)}</strong></span>
+          <span>Last Modified (IST): <strong style={{ color: '#e2e8f0' }}>{formatKolkataTimestamp(detailState.timestamps.updatedAt)}</strong></span>
+          <span>Last Payment (IST): <strong style={{ color: '#34d399' }}>{formatKolkataTimestamp(detailState.timestamps.lastPaymentAt)}</strong></span>
+        </div>
+      </div>
+
+      {actionNotice && (
+        <div
+          style={{
+            background: 'rgba(16, 185, 129, 0.14)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
+            color: '#6ee7b7',
+            padding: '6px 10px',
+            borderRadius: '6px',
+            marginBottom: '0.75rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <span>{actionNotice}</span>
+          <button
+            type="button"
+            onClick={() => setActionNotice('')}
+            style={{ background: 'transparent', border: 'none', color: '#6ee7b7', cursor: 'pointer', fontWeight: 700 }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* 3. LEDGER, BILLING CYCLES AND BILL HISTORY TABS */}
+      <div style={{ display: 'flex', gap: '8px', marginBottom: '0.9rem' }}>
+        {(
+          [
+            ['ledger', '📒 Ledger'],
+            ['cycles', `🔄 Billing Cycles (${detailState.cycles.length})`],
+            ['bills', `🧾 Bill History (${billsList.length})`],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setActiveTab(key)}
+            style={{
+              padding: '6px 14px',
+              borderRadius: '6px',
+              border: activeTab === key ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.12)',
+              background: activeTab === key ? 'rgba(59, 130, 246, 0.22)' : 'rgba(30, 41, 59, 0.7)',
+              color: activeTab === key ? '#93c5fd' : '#cbd5e1',
+              fontWeight: 700,
+              cursor: 'pointer',
+              fontSize: '12px',
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: LEDGER */}
+      {activeTab === 'ledger' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
+            <div style={{ background: '#1e293b', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(251,191,36,0.25)' }}>
+              <div style={{ fontSize: '11px', color: '#94a3b8' }}>Total Brokerage Billed</div>
+              <div style={{ fontSize: '15px', fontWeight: 800, color: '#fbbf24' }}>₹{overallTotals.totalBilled.toFixed(2)}</div>
+            </div>
+            <div style={{ background: '#1e293b', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(16,185,129,0.25)' }}>
+              <div style={{ fontSize: '11px', color: '#94a3b8' }}>Total Payments Received</div>
+              <div style={{ fontSize: '15px', fontWeight: 800, color: '#34d399' }}>₹{overallTotals.totalPaid.toFixed(2)}</div>
+            </div>
+            <div style={{ background: '#1e293b', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.25)' }}>
+              <div style={{ fontSize: '11px', color: '#94a3b8' }}>Total Outstanding Across Cycles</div>
+              <div style={{ fontSize: '15px', fontWeight: 800, color: overallTotals.outstanding > 0 ? '#f87171' : '#34d399' }}>
+                ₹{overallTotals.outstanding.toFixed(2)}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+              <input type="date" value={ledgerFromDate} onChange={(e) => setLedgerFromDate(e.target.value)} style={{ padding: '4px 8px', borderRadius: '6px', background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' }} />
+              <span style={{ color: '#94a3b8' }}>to</span>
+              <input type="date" value={ledgerToDate} onChange={(e) => setLedgerToDate(e.target.value)} style={{ padding: '4px 8px', borderRadius: '6px', background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' }} />
+              <select value={ledgerCycleFilter} onChange={(e) => setLedgerCycleFilter(e.target.value)} style={{ padding: '4px 8px', borderRadius: '6px', background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' }}>
+                <option value="all">All Cycles</option>
+                {detailState.cycles.map((c) => (
+                  <option key={c.id} value={c.id}>{c.periodLabel}</option>
+                ))}
+              </select>
+            </div>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button type="button" onClick={() => setShowPaymentForm((p) => !p)} style={{ padding: '5px 10px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+                + Record Payment / Adjustment
+              </button>
+              <button type="button" onClick={handleExportLedgerPDF} style={{ padding: '5px 10px', borderRadius: '6px', background: '#334155', color: '#f8fafc', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+                PDF
+              </button>
+              <button type="button" onClick={handleExportLedgerExcel} style={{ padding: '5px 10px', borderRadius: '6px', background: '#0f766e', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+                Excel
+              </button>
+            </div>
+          </div>
+
+          {showPaymentForm && (
+            <form onSubmit={handleRecordPayment} style={{ background: '#1e293b', padding: '0.85rem', borderRadius: '8px', border: '1px solid rgba(59,130,246,0.35)', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.6rem' }}>
+                <label style={{ fontSize: '11px' }}>
+                  Type
+                  <select value={payEntryKind} onChange={(e) => setPayEntryKind(e.target.value as any)} style={{ width: '100%', padding: '5px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }}>
+                    <option value="payment">Payment Received</option>
+                    <option value="adjustment">Adjustment / Correction</option>
+                  </select>
+                </label>
+                <label style={{ fontSize: '11px' }}>
+                  Amount (₹)
+                  <input type="number" step="0.01" required value={payAmount} onChange={(e) => setPayAmount(e.target.value)} style={{ width: '100%', padding: '5px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }} />
+                </label>
+                <label style={{ fontSize: '11px' }}>
+                  Actual Payment Date
+                  <input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} style={{ width: '100%', padding: '5px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }} />
+                </label>
+                <label style={{ fontSize: '11px' }}>
+                  Mode
+                  <select value={payMode} onChange={(e) => setPayMode(e.target.value as any)} style={{ width: '100%', padding: '5px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }}>
+                    <option value="CASH">CASH</option>
+                    <option value="CHQEE">CHQEE</option>
+                  </select>
+                </label>
+                {payEntryKind === 'payment' && (
+                  <label style={{ fontSize: '11px' }}>
+                    Allocation
+                    <select value={payStrategy} onChange={(e) => setPayStrategy(e.target.value as any)} style={{ width: '100%', padding: '5px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }}>
+                      <option value="oldest_first">Oldest Outstanding First</option>
+                      <option value="specific">Specific Bill</option>
+                      <option value="multiple">Multiple Selected Bills</option>
+                    </select>
+                  </label>
+                )}
+              </div>
+
+              {payEntryKind === 'payment' && (payStrategy === 'specific' || payStrategy === 'multiple') && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  {detailState.cycles.filter((c) => c.outstandingBalance > 0.01).map((c) => {
+                    const checked = selectedAllocCycleIds.includes(c.id);
+                    return (
+                      <label key={c.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#0f172a', padding: '4px 8px', borderRadius: '5px' }}>
+                        <input
+                          type={payStrategy === 'specific' ? 'radio' : 'checkbox'}
+                          checked={checked}
+                          onChange={(e) => {
+                            if (payStrategy === 'specific') {
+                              setSelectedAllocCycleIds([c.id]);
+                            } else {
+                              setSelectedAllocCycleIds((prev) =>
+                                e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id)
+                              );
+                            }
+                          }}
+                        />
+                        Bill #{c.billNo} ({c.shortLabel}) — Due ₹{c.outstandingBalance.toFixed(2)}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              {payEntryKind === 'payment' && allocationPreview.allocations.length > 0 && (
+                <div style={{ fontSize: '11.5px', color: '#93c5fd' }}>
+                  Allocation Preview: {allocationPreview.allocations.map((a) => `Bill #${a.billNo}: ₹${a.allocatedAmount.toFixed(2)}`).join(' · ')}
+                  {allocationPreview.unallocatedAmount > 0 ? ` · Unallocated: ₹${allocationPreview.unallocatedAmount.toFixed(2)}` : ''}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <input type="text" placeholder="Remarks..." value={payRemarks} onChange={(e) => setPayRemarks(e.target.value)} style={{ flex: 1, padding: '5px 8px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }} />
+                <button type="submit" style={{ padding: '6px 14px', borderRadius: '6px', background: '#10b981', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>Save</button>
+                <button type="button" onClick={() => setShowPaymentForm(false)} style={{ padding: '6px 12px', borderRadius: '6px', background: '#334155', color: '#fff', border: 'none', cursor: 'pointer' }}>Cancel</button>
+              </div>
+            </form>
+          )}
+
+          {(ledgerFromDate || ledgerToDate || ledgerCycleFilter !== 'all') && (
+            <div style={{ fontSize: '11.5px', color: '#cbd5e1', background: '#1e293b', padding: '5px 10px', borderRadius: '6px' }}>
+              Opening: <strong>₹{ledgerSummary.openingBalance.toFixed(2)}</strong> · Total Debit: <strong>₹{ledgerSummary.totalDebit.toFixed(2)}</strong> · Total Credit: <strong>₹{ledgerSummary.totalCredit.toFixed(2)}</strong> · Closing: <strong>₹{ledgerSummary.closingBalance.toFixed(2)}</strong>
+            </div>
+          )}
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+              <thead>
+                <tr style={{ background: '#1e293b', color: '#94a3b8', textAlign: 'left', borderBottom: '1px solid #334155' }}>
+                  <th style={{ padding: '7px 8px' }}>Date &amp; Time</th>
+                  <th style={{ padding: '7px 8px' }}>Particulars</th>
+                  <th style={{ padding: '7px 8px' }}>Bill No.</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'right' }}>Debit</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'right' }}>Credit</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'right' }}>Balance</th>
+                  <th style={{ padding: '7px 8px' }}>Remarks</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ledgerSummary.filteredEntries.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ padding: '1rem', textAlign: 'center', color: '#64748b' }}>No ledger entries recorded yet.</td>
+                  </tr>
+                ) : (
+                  ledgerSummary.filteredEntries.map((e) => (
+                    <tr key={e.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                      <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
+                        <div>{e.entryDate}</div>
+                        <div style={{ fontSize: '10.5px', color: '#94a3b8' }}>{formatKolkataTimestamp(e.recordedAt)}</div>
+                      </td>
+                      <td style={{ padding: '6px 8px' }}>{e.particulars}</td>
+                      <td style={{ padding: '6px 8px' }}>{e.billNo || '-'}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right', color: '#fbbf24' }}>{e.debit > 0 ? `₹${e.debit.toFixed(2)}` : '-'}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right', color: '#34d399' }}>{e.credit > 0 ? `₹${e.credit.toFixed(2)}` : '-'}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>₹{e.runningBalance.toFixed(2)}</td>
+                      <td style={{ padding: '6px 8px', color: '#94a3b8' }}>{e.remarks || '-'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: BILLING CYCLES */}
+      {activeTab === 'cycles' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ color: '#94a3b8' }}>Independent billing periods for <strong>{buyerName}</strong></span>
+            <button type="button" onClick={() => setShowCreateCycleForm((p) => !p)} style={{ padding: '5px 12px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+              + Create Billing Cycle
+            </button>
+          </div>
+
+          {showCreateCycleForm && (
+            <form onSubmit={handleCreateBuyerCycle} style={{ background: '#1e293b', padding: '0.85rem', borderRadius: '8px', border: '1px solid rgba(59,130,246,0.35)', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '0.6rem' }}>
+                <label style={{ fontSize: '11px' }}>
+                  Frequency
+                  <select value={freq} onChange={(e) => handleFrequencyChange(e.target.value as BuyerBillingFrequency)} style={{ width: '100%', padding: '5px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }}>
+                    <option value="monthly">Monthly</option>
+                    <option value="bimonthly">Every 2 Months</option>
+                    <option value="quarterly">Quarterly (3 Months)</option>
+                    <option value="four_monthly">Every 4 Months</option>
+                    <option value="half_yearly">Half-Yearly (6 Months)</option>
+                    <option value="yearly">Yearly (12 Months)</option>
+                    <option value="custom">Custom Dates</option>
+                  </select>
+                </label>
+                <label style={{ fontSize: '11px' }}>
+                  Start Date
+                  <input type="date" value={cycleStartDate} onChange={(e) => handleStartDateChange(e.target.value)} style={{ width: '100%', padding: '5px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }} />
+                </label>
+                <label style={{ fontSize: '11px' }}>
+                  End Date
+                  <input type="date" value={cycleEndDate} onChange={(e) => { setFreq('custom'); setCycleEndDate(e.target.value); }} style={{ width: '100%', padding: '5px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }} />
+                </label>
+                <label style={{ fontSize: '11px' }}>
+                  Bill No (optional)
+                  <input type="number" placeholder="Auto" value={cycleBillNo} onChange={(e) => setCycleBillNo(e.target.value)} style={{ width: '100%', padding: '5px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }} />
+                </label>
+                <label style={{ fontSize: '11px' }}>
+                  Bill Date
+                  <input type="date" value={cycleBillDate} onChange={(e) => setCycleBillDate(e.target.value)} style={{ width: '100%', padding: '5px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }} />
+                </label>
+                <label style={{ fontSize: '11px', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '14px' }}>
+                  <input type="checkbox" checked={cycleIsGst} onChange={(e) => setCycleIsGst(e.target.checked)} />
+                  Include 18% GST
+                </label>
+              </div>
+
+              <div style={{ fontSize: '11.5px', color: '#cbd5e1', background: '#0f172a', padding: '6px 10px', borderRadius: '6px' }}>
+                Unbilled Txns: <strong style={{ color: '#34d399' }}>{cycleTxSelection.unbilledRows.length}</strong> · Excluded (Already Billed): <strong style={{ color: '#fbbf24' }}>{cycleTxSelection.alreadyBilledRows.length}</strong> · Qty: <strong>{cyclePreviewTotals.totalQty.toFixed(2)}</strong> · Payable: <strong>₹{cyclePreviewTotals.totalPayable.toFixed(2)}</strong>
+              </div>
+              {cycleError && <div style={{ color: '#f87171', fontSize: '11.5px' }}>{cycleError}</div>}
+              <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                <button type="button" onClick={() => setShowCreateCycleForm(false)} style={{ padding: '6px 12px', borderRadius: '6px', background: '#334155', color: '#fff', border: 'none', cursor: 'pointer' }}>Cancel</button>
+                <button type="submit" style={{ padding: '6px 14px', borderRadius: '6px', background: '#10b981', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>Create &amp; Generate Bill</button>
+              </div>
+            </form>
+          )}
+
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+              <thead>
+                <tr style={{ background: '#1e293b', color: '#94a3b8', textAlign: 'left', borderBottom: '1px solid #334155' }}>
+                  <th style={{ padding: '7px 8px' }}>Period</th>
+                  <th style={{ padding: '7px 8px' }}>Bill No.</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'right' }}>Brokerage</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'right' }}>Received</th>
+                  <th style={{ padding: '7px 8px', textAlign: 'right' }}>Balance</th>
+                  <th style={{ padding: '7px 8px' }}>Billing Status</th>
+                  <th style={{ padding: '7px 8px' }}>Payment Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detailState.cycles.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ padding: '1rem', textAlign: 'center', color: '#64748b' }}>No buyer-specific billing cycles created yet.</td>
+                  </tr>
+                ) : (
+                  detailState.cycles.map((c) => (
+                    <tr key={c.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                      <td style={{ padding: '6px 8px' }}>{c.periodLabel}</td>
+                      <td style={{ padding: '6px 8px' }}>{c.billNo ?? '-'}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{c.totalPayable.toFixed(2)}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right', color: '#34d399' }}>₹{c.receivedAmount.toFixed(2)}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right', color: c.outstandingBalance > 0 ? '#f87171' : '#34d399', fontWeight: 700 }}>₹{c.outstandingBalance.toFixed(2)}</td>
+                      <td style={{ padding: '6px 8px' }}>{c.billingStatus}</td>
+                      <td style={{ padding: '6px 8px' }}>{c.paymentStatus}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: BROKERAGE BILLS */}
+      {activeTab === 'bills' && (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+            <thead>
+              <tr style={{ background: '#1e293b', color: '#94a3b8', textAlign: 'left', borderBottom: '1px solid #334155' }}>
+                <th style={{ padding: '7px 8px' }}>Bill No.</th>
+                <th style={{ padding: '7px 8px' }}>Bill Date</th>
+                <th style={{ padding: '7px 8px' }}>Billing Period</th>
+                <th style={{ padding: '7px 8px', textAlign: 'right' }}>Brokerage</th>
+                <th style={{ padding: '7px 8px', textAlign: 'right' }}>GST</th>
+                <th style={{ padding: '7px 8px', textAlign: 'right' }}>Total Payable</th>
+                <th style={{ padding: '7px 8px' }}>Status</th>
+                <th style={{ padding: '7px 8px', textAlign: 'right' }}>Outstanding</th>
+                <th style={{ padding: '7px 8px', textAlign: 'center' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {billsList.length === 0 ? (
+                <tr>
+                  <td colSpan={9} style={{ padding: '1rem', textAlign: 'center', color: '#64748b' }}>Bill not generated</td>
+                </tr>
+              ) : (
+                billsList.map((bill) => {
+                  const linkedCycle = detailState.cycles.find((c) => c.id === bill.cycleId);
+                  const outstanding = linkedCycle ? linkedCycle.outstandingBalance : bill.totalAfterGst;
+                  const payStatus = linkedCycle ? linkedCycle.paymentStatus : 'Unpaid';
+                  return (
+                    <tr key={bill.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                      <td style={{ padding: '6px 8px', fontWeight: 700 }}>{bill.billNo}</td>
+                      <td style={{ padding: '6px 8px' }}>{bill.billDate}</td>
+                      <td style={{ padding: '6px 8px' }}>{bill.periodOfBilling}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{bill.totalCommission.toFixed(2)}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{bill.gstAmount.toFixed(2)}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>₹{bill.totalAfterGst.toFixed(2)}</td>
+                      <td style={{ padding: '6px 8px' }}>{payStatus}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'right', color: outstanding > 0 ? '#f87171' : '#34d399' }}>₹{outstanding.toFixed(2)}</td>
+                      <td style={{ padding: '6px 8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', gap: '4px' }}>
+                          <button type="button" onClick={() => handlePreviewBill(bill)} style={{ padding: '4px 8px', borderRadius: '5px', background: '#334155', color: '#f8fafc', border: 'none', fontSize: '11px', cursor: 'pointer' }}>Preview</button>
+                          <button type="button" onClick={() => handleDownloadBill(bill)} style={{ padding: '4px 8px', borderRadius: '5px', background: '#2563eb', color: '#fff', border: 'none', fontSize: '11px', cursor: 'pointer' }}>Download PDF</button>
+                          <button type="button" onClick={() => handleShareWhatsApp(bill)} style={{ padding: '4px 8px', borderRadius: '5px', background: '#16a34a', color: '#fff', border: 'none', fontSize: '11px', cursor: 'pointer' }}>Share via WhatsApp</button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* In-Page PDF Preview Modal */}
+      {previewPdfUrl && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1300,
+            background: 'rgba(2, 6, 23, 0.85)',
+            display: 'flex',
+            flexDirection: 'column',
+            padding: '1rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', color: '#f8fafc' }}>
+            <strong>{previewTitle}</strong>
+            <button
+              type="button"
+              onClick={() => {
+                URL.revokeObjectURL(previewPdfUrl);
+                setPreviewPdfUrl(null);
+              }}
+              style={{ padding: '6px 14px', borderRadius: '6px', background: '#dc2626', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}
+            >
+              Close Preview
+            </button>
+          </div>
+          <iframe
+            src={previewPdfUrl}
+            title={previewTitle}
+            style={{ flex: 1, width: '100%', border: '1px solid #334155', borderRadius: '8px', background: '#fff' }}
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default BuyerDetailPanel;

@@ -1,10 +1,17 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { format } from 'date-fns';
 import '../styles/DataPreview.css';
+import {
+  BillingCycle,
+  GeneratedBillRecord,
+  encodeFirestoreDocId,
+  normalizePartyName,
+  sanitizeFilenamePart,
+} from '../lib/billingCycles';
+import { formatDisplayDate } from '../lib/dateUtils';
 
 interface BankDetails {
   accName: string;
@@ -47,6 +54,9 @@ interface Props {
   showQRCode?: boolean;
   customQRImage?: string | null;
   showGstInPdf?: boolean;
+  activeCycle: BillingCycle;
+  generatedBills: Record<string, GeneratedBillRecord>;
+  onBillGenerated: (bill: GeneratedBillRecord) => void;
 }
 
 const findQuantityField = (row: any) => {
@@ -65,15 +75,7 @@ const findAmountField = (row: any) => {
   return 0;
 };
 
-const formatDate = (value: any): string => {
-  if (typeof value === 'number') {
-    const parsed = new Date(new Date(1899, 11, 30).getTime() + value * 86400000);
-    return format(parsed, 'dd-MM-yyyy');
-  }
-  const parsed = new Date(value);
-  if (!isNaN(parsed.getTime())) return format(parsed, 'dd-MM-yyyy');
-  return String(value);
-};
+const formatDate = (value: any): string => formatDisplayDate(value);
 
 type CalcRow = ReturnType<typeof buildRows>[number];
 
@@ -623,6 +625,9 @@ const DataPreview: React.FC<Props> = ({
   showQRCode = true,
   customQRImage,
   showGstInPdf = true,
+  activeCycle,
+  generatedBills,
+  onBillGenerated,
 }) => {
   const [showMillerList, setShowMillerList] = useState(false);
   const [showDueListModal, setShowDueListModal] = useState(false);
@@ -637,6 +642,19 @@ const DataPreview: React.FC<Props> = ({
   const [doneMillers, setDoneMillers] = useState<Set<string>>(new Set());
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfProgress, setPdfProgress] = useState('');
+
+  // Reset transient panel progress and sync doneMillers from persisted generatedBills on cycle switch
+  useEffect(() => {
+    const nextDone = new Set<string>();
+    Object.values(generatedBills).forEach((b) => {
+      if (b.side === 'miller' && b.cycleId === activeCycle.id) {
+        nextDone.add(b.partyName);
+      }
+    });
+    setDoneMillers(nextDone);
+    setPdfProgress('');
+    setGeneratingMiller(null);
+  }, [activeCycle.id, generatedBills]);
 
   // Unique list of places extracted from current dataset for modal selection
   const placesListForModal = useMemo(() => {
@@ -688,37 +706,59 @@ const DataPreview: React.FC<Props> = ({
       showGstInPdf: showGstInPdf,
     });
     const safeMiller = selectedMiller && selectedMiller !== 'all'
-      ? selectedMiller.replace(/[^a-z0-9]/gi, '_')
+      ? sanitizeFilenamePart(selectedMiller, 40)
       : 'AllMillers';
-    doc.save(`${safeMiller}.pdf`);
+    doc.save(`Miller_${safeMiller}_${activeCycle.shortLabel}.pdf`);
   };
 
-  // Generate a single miller's PDF
-  const generateOneMiller = async (miller: string, billNo: number, millerRows: CalcRow[], rawRows?: any[]) => {
+  // Generate or re-download a single miller's PDF
+  const generateOneMiller = async (
+    miller: string,
+    billNo: number,
+    millerRows: CalcRow[],
+    rawRows?: any[],
+    existingBill?: GeneratedBillRecord
+  ) => {
     setGeneratingMiller(miller);
-    const millerQty = millerRows.reduce((s, r) => s + parseFloat(r.quantity), 0);
-    const millerComm = millerRows.reduce((s, r) => s + parseFloat(r.commission), 0);
+    const useSnapshot = Boolean(existingBill);
+    const finalBillNo = existingBill ? existingBill.billNo : billNo;
+    const finalBillDate = existingBill ? existingBill.billDate : userBillDate;
+    const finalPeriod = existingBill ? existingBill.periodOfBilling : periodOfBilling;
+    const finalRows = existingBill?.rowsSnapshot ? (existingBill.rowsSnapshot as CalcRow[]) : millerRows;
+    const finalShowGst = existingBill ? existingBill.showGstInPdf : showGstInPdf;
 
-    let mLoc = selectedShopLoc || '';
-    const sourceRows = (rawRows && rawRows.length > 0)
-      ? rawRows
-      : data.filter(r => (r['MILLER NAME'] || r['MILLER'] || '').toString().trim().toLowerCase() === miller.toLowerCase());
-    for (const r of sourceRows) {
-      const loc = r['SHOP LOC'] || r['SHOP LOCATION'] || r['PLACE'] || r['LOCATION'] || r['CITY'] || r['ROAD'] || r['MILLER LOCATION'] || '';
-      if (loc && String(loc).trim()) {
-        mLoc = String(loc).trim();
-        break;
+    const millerQty = useSnapshot && existingBill
+      ? existingBill.totalQuantity
+      : finalRows.reduce((s, r) => s + parseFloat(r.quantity), 0);
+    const millerComm = useSnapshot && existingBill
+      ? existingBill.totalCommission
+      : finalRows.reduce((s, r) => s + parseFloat(r.commission), 0);
+    const millerAmt = useSnapshot && existingBill
+      ? existingBill.totalAmount
+      : finalRows.reduce((s, r) => s + parseFloat(r.amount), 0);
+
+    let mLoc = existingBill?.shopLoc || selectedShopLoc || '';
+    if (!mLoc) {
+      const sourceRows = (rawRows && rawRows.length > 0)
+        ? rawRows
+        : data.filter(r => (r['MILLER NAME'] || r['MILLER'] || '').toString().trim().toLowerCase() === miller.toLowerCase());
+      for (const r of sourceRows) {
+        const loc = r['SHOP LOC'] || r['SHOP LOCATION'] || r['PLACE'] || r['LOCATION'] || r['CITY'] || r['ROAD'] || r['MILLER LOCATION'] || '';
+        if (loc && String(loc).trim()) {
+          mLoc = String(loc).trim();
+          break;
+        }
       }
     }
 
     const doc = await buildMillerPDF({
       companyHeader: companyName,
-      billNo,
-      billDate: userBillDate,
-      periodOfBilling,
+      billNo: finalBillNo,
+      billDate: finalBillDate,
+      periodOfBilling: finalPeriod,
       millerName: miller,
       millerLoc: mLoc,
-      rows: millerRows,
+      rows: finalRows,
       totalQuantity: millerQty,
       totalCommission: millerComm,
       bank: bankDetails ?? DEFAULT_BANK,
@@ -727,10 +767,38 @@ const DataPreview: React.FC<Props> = ({
       companyGST: companyGST,
       showQRCode: showQRCode,
       customQRImage: customQRImage,
-      showGstInPdf: showGstInPdf,
+      showGstInPdf: finalShowGst,
     });
-    const safeFileName = miller.replace(/[^a-z0-9]/gi, '_').substring(0, 40);
-    doc.save(`Bill_${String(billNo).padStart(3, '0')}_${safeFileName}.pdf`);
+    const safeFileName = sanitizeFilenamePart(miller, 40);
+    doc.save(`Miller_Bill_${String(finalBillNo).padStart(3, '0')}_${safeFileName}_${activeCycle.shortLabel}.pdf`);
+
+    const gstAmount = finalShowGst ? millerComm * 0.18 : 0;
+    const normKey = normalizePartyName(miller);
+    const billId = `miller_${encodeFirestoreDocId(normKey)}`;
+    onBillGenerated({
+      id: billId,
+      cycleId: activeCycle.id,
+      side: 'miller',
+      partyName: miller,
+      normalizedPartyKey: normKey,
+      billNo: finalBillNo,
+      billDate: finalBillDate,
+      periodOfBilling: finalPeriod,
+      shopLoc: mLoc,
+      totalQuantity: millerQty,
+      totalAmount: millerAmt,
+      totalCommission: millerComm,
+      gstAmount,
+      totalAfterGst: millerComm + gstAmount,
+      showGstInPdf: finalShowGst,
+      commissionType: existingBill?.commissionType || commissionType,
+      commissionRate: existingBill?.commissionRate ?? commissionRate,
+      fixedRate: existingBill?.fixedRate ?? fixedRate,
+      generatedAt: existingBill?.generatedAt || new Date().toISOString(),
+      downloadCount: (existingBill?.downloadCount || 0) + 1,
+      rowsSnapshot: finalRows.map((r) => ({ ...r, buyer: r.buyer || '', miller: r.miller || miller })),
+    });
+
     setGeneratingMiller(null);
     setDoneMillers(prev => new Set(prev).add(miller));
   };
@@ -738,22 +806,30 @@ const DataPreview: React.FC<Props> = ({
   // Open miller-list panel
   const handleGenerateAllPDFs = () => {
     if (data.length === 0) return;
-    setDoneMillers(new Set());
     setShowMillerList(true);
   };
 
-  // Generate ALL from within the panel
+  // Generate ALL pending millers from within the panel (skips already generated to prevent duplicates)
   const handleGenerateAllInPanel = async () => {
     if (pdfLoading) return;
+    const pending = millerList.filter(({ miller }) => {
+      const billId = `miller_${encodeFirestoreDocId(normalizePartyName(miller))}`;
+      return !generatedBills[billId] && !doneMillers.has(miller);
+    });
+    if (pending.length === 0) {
+      setPdfProgress(`✅ All ${millerList.length} bills are already generated for ${activeCycle.shortLabel}. Use Re-download on any row if needed.`);
+      return;
+    }
     setPdfLoading(true);
-    setDoneMillers(new Set());
-    for (const { miller, billNo, rows } of millerList) {
-      setPdfProgress(`Generating ${billNo}/${millerList.length}: ${miller}`);
+    let count = 0;
+    for (const { miller, billNo, rows } of pending) {
+      count++;
+      setPdfProgress(`Generating ${count}/${pending.length}: ${miller}`);
       await generateOneMiller(miller, billNo, buildRows(rows, commissionType, commissionRate, fixedRate), rows);
       await new Promise(res => setTimeout(res, 300));
     }
     setPdfLoading(false);
-    setPdfProgress(`✅ Done — ${millerList.length} PDF${millerList.length !== 1 ? 's' : ''} generated`);
+    setPdfProgress(`✅ Done — ${pending.length} new PDF${pending.length !== 1 ? 's' : ''} generated for ${activeCycle.shortLabel}`);
   };
 
   return (
@@ -822,11 +898,14 @@ const DataPreview: React.FC<Props> = ({
           {/* Miller list */}
           <div style={{ flex: 1, overflowY: 'auto', padding: '1rem 1.5rem' }}>
             {millerList.map(({ miller, billNo, rows }) => {
-              const isDone = doneMillers.has(miller);
+              const billId = `miller_${encodeFirestoreDocId(normalizePartyName(miller))}`;
+              const existingBill = generatedBills[billId];
+              const isDone = Boolean(existingBill) || doneMillers.has(miller);
               const isGenerating = generatingMiller === miller;
               const millerRows = buildRows(rows, commissionType, commissionRate, fixedRate);
-              const qty = millerRows.reduce((s, r) => s + parseFloat(r.quantity), 0);
-              const comm = millerRows.reduce((s, r) => s + parseFloat(r.commission), 0);
+              const qty = existingBill ? existingBill.totalQuantity : millerRows.reduce((s, r) => s + parseFloat(r.quantity), 0);
+              const comm = existingBill ? existingBill.totalCommission : millerRows.reduce((s, r) => s + parseFloat(r.commission), 0);
+              const displayBillNo = existingBill ? existingBill.billNo : billNo;
               return (
                 <div key={miller} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -840,19 +919,33 @@ const DataPreview: React.FC<Props> = ({
                     background: 'linear-gradient(135deg,#f59e0b,#ef4444)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                     fontSize: '12px', fontWeight: 700, color: '#fff', flexShrink: 0,
-                  }}>{billNo}</span>
+                  }}>{displayBillNo}</span>
                   <div style={{ flex: 1, marginLeft: '0.875rem' }}>
                     <p style={{ margin: 0, fontWeight: 600, fontSize: '14px', color: '#f1f5f9' }}>{miller}</p>
                     <p style={{ margin: 0, fontSize: '11px', color: '#64748b' }}>
                       {millerRows.length} txn · Qty {qty.toFixed(1)} · Comm ₹{comm.toFixed(0)}
                     </p>
                   </div>
-                  {/* Status / Generate button */}
+                  {/* Status / Generate or Re-download button */}
                   {isDone ? (
-                    <span style={{ fontSize: '18px' }}>✅</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '16px' }}>✅</span>
+                      <button
+                        onClick={() => generateOneMiller(miller, displayBillNo, millerRows, rows, existingBill)}
+                        disabled={isGenerating || pdfLoading}
+                        style={{
+                          background: '#0f766e',
+                          color: '#fff', border: 'none', borderRadius: '7px',
+                          padding: '6px 12px', fontSize: '12px', fontWeight: 700,
+                          cursor: (isGenerating || pdfLoading) ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        {isGenerating ? '⏳ …' : '⬇ Re-download'}
+                      </button>
+                    </div>
                   ) : (
                     <button
-                      onClick={() => generateOneMiller(miller, billNo, millerRows, rows)}
+                      onClick={() => generateOneMiller(miller, displayBillNo, millerRows, rows)}
                       disabled={isGenerating || pdfLoading}
                       style={{
                         background: isGenerating ? '#334155' : '#7c2d12',
@@ -1165,7 +1258,7 @@ const DataPreview: React.FC<Props> = ({
                     showQRCode: dueListIncludeQRCode,
                   });
                   const suffix = isAll ? '_All' : `_${dueListSelectedPlaces.filter(p => p !== 'all').slice(0, 3).join('_').replace(/[^a-z0-9]/gi, '_')}`;
-                  doc.save(`Brokerage_Due_List${suffix}.pdf`);
+                  doc.save(`Miller_Brokerage_Due_List_${activeCycle.shortLabel}${suffix}.pdf`);
                 }}
                 style={{
                   padding: '8px 20px', borderRadius: '8px', border: 'none',

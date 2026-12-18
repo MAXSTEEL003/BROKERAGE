@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { BillingCycle, MONTH_NAMES, getCycleStorageKey } from '../lib/billingCycles';
 
 interface Props {
   millers: string[];
@@ -24,6 +25,7 @@ interface Props {
   onShopLocationChange: (value: string) => void;
   autoMappedShopLocation?: string;
   onDateRangeChange?: (from: Date, to: Date) => void;
+  activeCycle: BillingCycle;
 }
 
 const FilterControls: React.FC<Props> = ({
@@ -50,6 +52,7 @@ const FilterControls: React.FC<Props> = ({
   onShopLocationChange,
   autoMappedShopLocation,
   onDateRangeChange,
+  activeCycle,
 }) => {
   const months = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -62,18 +65,31 @@ const FilterControls: React.FC<Props> = ({
   const currentYear = new Date().getFullYear();
   const years = getYears(2020, currentYear + 5);
 
+  const getInitialCycleDateValue = (key: string, fallback: string): string => {
+    if (typeof window === 'undefined') return fallback;
+    return localStorage.getItem(getCycleStorageKey(activeCycle.id, key)) || fallback;
+  };
+
   const [fromMonth, setFromMonth] = useState<string>(() =>
-    localStorage.getItem('fromMonth') || 'June'
+    getInitialCycleDateValue('fromMonth', MONTH_NAMES[activeCycle.startMonth - 1] || 'April')
   );
   const [fromYear, setFromYear] = useState<string>(() =>
-    localStorage.getItem('fromYear') || '2025'
+    getInitialCycleDateValue('fromYear', String(activeCycle.startYear))
   );
   const [toMonth, setToMonth] = useState<string>(() =>
-    localStorage.getItem('toMonth') || 'July'
+    getInitialCycleDateValue('toMonth', MONTH_NAMES[activeCycle.endMonth - 1] || 'July')
   );
   const [toYear, setToYear] = useState<string>(() =>
-    localStorage.getItem('toYear') || '2025'
+    getInitialCycleDateValue('toYear', String(activeCycle.endYear))
   );
+
+  // Sync date selectors when switching billing cycles
+  useEffect(() => {
+    setFromMonth(getInitialCycleDateValue('fromMonth', MONTH_NAMES[activeCycle.startMonth - 1] || 'April'));
+    setFromYear(getInitialCycleDateValue('fromYear', String(activeCycle.startYear)));
+    setToMonth(getInitialCycleDateValue('toMonth', MONTH_NAMES[activeCycle.endMonth - 1] || 'July'));
+    setToYear(getInitialCycleDateValue('toYear', String(activeCycle.endYear)));
+  }, [activeCycle.id, activeCycle.startMonth, activeCycle.startYear, activeCycle.endMonth, activeCycle.endYear]);
 
   const shopLocs = [
 'MGB',
@@ -136,27 +152,23 @@ const FilterControls: React.FC<Props> = ({
     'July','August','September','October','November','December'
   ].indexOf(name);
 
-  const isMounted = useRef(false);
-
   useEffect(() => {
     const formatted = `${fromMonth} ${fromYear} to ${toMonth} ${toYear}`;
     onPeriodOfBillingChange(formatted);
 
-    localStorage.setItem('fromMonth', fromMonth);
-    localStorage.setItem('fromYear', fromYear);
-    localStorage.setItem('toMonth', toMonth);
-    localStorage.setItem('toYear', toYear);
-
-    // Only fire date filter AFTER first render (i.e. when user actually changes date selectors)
-    if (!isMounted.current) {
-      isMounted.current = true;
-      return;
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(getCycleStorageKey(activeCycle.id, 'fromMonth'), fromMonth);
+      localStorage.setItem(getCycleStorageKey(activeCycle.id, 'fromYear'), fromYear);
+      localStorage.setItem(getCycleStorageKey(activeCycle.id, 'toMonth'), toMonth);
+      localStorage.setItem(getCycleStorageKey(activeCycle.id, 'toYear'), toYear);
     }
 
-    const from = new Date(parseInt(fromYear), monthIndex(fromMonth), 1);
-    const toDate = new Date(parseInt(toYear), monthIndex(toMonth) + 1, 0, 23, 59, 59);
+    const fIdx = monthIndex(fromMonth);
+    const tIdx = monthIndex(toMonth);
+    const from = new Date(parseInt(fromYear, 10), fIdx >= 0 ? fIdx : 0, 1, 0, 0, 0, 0);
+    const toDate = new Date(parseInt(toYear, 10), (tIdx >= 0 ? tIdx : 0) + 1, 0, 23, 59, 59, 999);
     onDateRangeChange?.(from, toDate);
-  }, [fromMonth, fromYear, toMonth, toYear]);
+  }, [fromMonth, fromYear, toMonth, toYear, activeCycle.id]);
 
   return (
     <div className="filter-controls">

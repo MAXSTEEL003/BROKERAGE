@@ -1,13 +1,23 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { format } from 'date-fns';
-import { 
-  isFirebaseConfigured, 
-  subscribeToCollectionEntries, 
-  saveCollectionEntriesToFirestore, 
-  saveBuyerEntryToFirestore 
+import {
+  isFirebaseConfigured,
+  subscribeToCycleCollectionEntries,
+  saveCycleCollectionEntriesToFirestore,
+  saveCycleBuyerEntryToFirestore,
+  saveBuyerLedgerEntryToFirestore,
+  makeReceivedAmountMapKey,
 } from '../lib/firebase';
+import { BillingCycle, getCycleStorageKey } from '../lib/billingCycles';
+import { parseTransactionDate, getMonthYearLabel } from '../lib/dateUtils';
+import {
+  BuyerDetailState,
+  BuyerLedgerEntry,
+  getPermanentBuyerId,
+  recomputeLedgerRunningBalances,
+} from '../lib/buyerLedger';
+import BuyerDetailPanel from './BuyerDetailPanel';
 
 interface BankDetails {
   accName: string;
@@ -30,6 +40,8 @@ interface Props {
   companyGST?: string;
   places?: string[];
   showGstInPdf?: boolean;
+  activeCycle: BillingCycle;
+  allTransactions?: any[];
 }
 
 const DEFAULT_BANK: BankDetails = {
@@ -56,24 +68,11 @@ const findAmountField = (row: any) => {
   return 0;
 };
 
-const parseRowDate = (val: any): Date | null => {
-  if (typeof val === 'number') {
-    const excelEpoch = new Date(1899, 11, 30);
-    return new Date(excelEpoch.getTime() + val * 86400000);
-  }
-  if (!val) return null;
-  const parsed = new Date(val);
-  if (!isNaN(parsed.getTime())) return parsed;
-  return null;
-};
+const parseRowDate = (val: any): Date | null => parseTransactionDate(val);
 
 const getRowMonthYear = (row: any): string => {
   const rawDate = row['DATE'] || row['Date'] || row.date;
-  const d = parseRowDate(rawDate);
-  if (d) {
-    return format(d, 'MMM yyyy'); // e.g. "Apr 2025"
-  }
-  return 'Unknown Month';
+  return getMonthYearLabel(rawDate);
 };
 
 export const CollectionStatus: React.FC<Props> = ({
@@ -89,67 +88,46 @@ export const CollectionStatus: React.FC<Props> = ({
   companyGST,
   places = [],
   showGstInPdf = true,
+  activeCycle,
+  allTransactions,
 }) => {
-  // Local state persisted in localStorage
-  const [paymentStatusMap, setPaymentStatusMap] = useState<Record<string, 'Received' | 'Not Received'>>(() => {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('collection_paymentStatusMap');
-      if (stored) {
-        try { return JSON.parse(stored); } catch {}
-      }
-    }
-    return {};
-  });
+  const [expandedBuyer, setExpandedBuyer] = useState<string | null>(null);
+  const [externalLedgerTick, setExternalLedgerTick] = useState(0);
+  const activeCycleIdRef = useRef(activeCycle.id);
+  activeCycleIdRef.current = activeCycle.id;
 
-  const [customBillNosMap, setCustomBillNosMap] = useState<Record<string, string>>(() => {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('collection_customBillNosMap');
-      if (stored) {
-        try { return JSON.parse(stored); } catch {}
-      }
+  const readCycleMap = <T,>(key: string, fallback: T): T => {
+    if (typeof window === 'undefined') return fallback;
+    try {
+      const stored = localStorage.getItem(getCycleStorageKey(activeCycle.id, key));
+      return stored ? JSON.parse(stored) : fallback;
+    } catch {
+      return fallback;
     }
-    return {};
-  });
+  };
 
-  const [remarksMap, setRemarksMap] = useState<Record<string, string>>(() => {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('collection_remarksMap');
-      if (stored) {
-        try { return JSON.parse(stored); } catch {}
-      }
-    }
-    return {};
-  });
-
-  const [receivedAmountMap, setReceivedAmountMap] = useState<Record<string, string>>(() => {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('collection_receivedAmountMap');
-      if (stored) {
-        try { return JSON.parse(stored); } catch {}
-      }
-    }
-    return {};
-  });
-
-  const [paymentModeMap, setPaymentModeMap] = useState<Record<string, 'CHQEE' | 'CASH'>>(() => {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('collection_paymentModeMap');
-      if (stored) {
-        try { return JSON.parse(stored); } catch {}
-      }
-    }
-    return {};
-  });
-
-  const [paidTillMonthMap, setPaidTillMonthMap] = useState<Record<string, string>>(() => {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('collection_paidTillMonthMap');
-      if (stored) {
-        try { return JSON.parse(stored); } catch {}
-      }
-    }
-    return {};
-  });
+  // Cycle-scoped state persisted in localStorage
+  const [paymentStatusMap, setPaymentStatusMap] = useState<Record<string, 'Received' | 'Not Received'>>(() =>
+    readCycleMap('collection_paymentStatusMap', {})
+  );
+  const [customBillNosMap, setCustomBillNosMap] = useState<Record<string, string>>(() =>
+    readCycleMap('collection_customBillNosMap', {})
+  );
+  const [remarksMap, setRemarksMap] = useState<Record<string, string>>(() =>
+    readCycleMap('collection_remarksMap', {})
+  );
+  const [receivedAmountMap, setReceivedAmountMap] = useState<Record<string, string>>(() =>
+    readCycleMap('collection_receivedAmountMap', {})
+  );
+  const [paymentModeMap, setPaymentModeMap] = useState<Record<string, 'CHQEE' | 'CASH'>>(() =>
+    readCycleMap('collection_paymentModeMap', {})
+  );
+  const [paidTillMonthMap, setPaidTillMonthMap] = useState<Record<string, string>>(() =>
+    readCycleMap('collection_paidTillMonthMap', {})
+  );
+  const [timestampsMap, setTimestampsMap] = useState<
+    Record<string, { createdAt: string | null; updatedAt: string | null; lastPaymentAt: string | null }>
+  >(() => readCycleMap('collection_timestampsMap', {}));
 
   // Helper methods to safely read from localStorage
   const getStoredJSON = <T,>(key: string, defaultValue: T): T => {
@@ -200,13 +178,42 @@ export const CollectionStatus: React.FC<Props> = ({
   const [pdfIncludeRemarksCol, setPdfIncludeRemarksCol] = useState(() => getStoredBool('collection_pdfIncludeRemarksCol', true));
   const [pdfIncludeQRCode, setPdfIncludeQRCode] = useState(() => getStoredBool('collection_pdfIncludeQRCode', true));
 
-  // Persist state updates to localStorage
-  useEffect(() => { if (typeof window !== 'undefined') localStorage.setItem('collection_paymentStatusMap', JSON.stringify(paymentStatusMap)); }, [paymentStatusMap]);
-  useEffect(() => { if (typeof window !== 'undefined') localStorage.setItem('collection_customBillNosMap', JSON.stringify(customBillNosMap)); }, [customBillNosMap]);
-  useEffect(() => { if (typeof window !== 'undefined') localStorage.setItem('collection_remarksMap', JSON.stringify(remarksMap)); }, [remarksMap]);
-  useEffect(() => { if (typeof window !== 'undefined') localStorage.setItem('collection_receivedAmountMap', JSON.stringify(receivedAmountMap)); }, [receivedAmountMap]);
-  useEffect(() => { if (typeof window !== 'undefined') localStorage.setItem('collection_paymentModeMap', JSON.stringify(paymentModeMap)); }, [paymentModeMap]);
-  useEffect(() => { if (typeof window !== 'undefined') localStorage.setItem('collection_paidTillMonthMap', JSON.stringify(paidTillMonthMap)); }, [paidTillMonthMap]);
+  // Persist state updates to cycle-namespaced localStorage
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_paymentStatusMap'), JSON.stringify(paymentStatusMap));
+    }
+  }, [paymentStatusMap, activeCycle.id]);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_customBillNosMap'), JSON.stringify(customBillNosMap));
+    }
+  }, [customBillNosMap, activeCycle.id]);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_remarksMap'), JSON.stringify(remarksMap));
+    }
+  }, [remarksMap, activeCycle.id]);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_receivedAmountMap'), JSON.stringify(receivedAmountMap));
+    }
+  }, [receivedAmountMap, activeCycle.id]);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_paymentModeMap'), JSON.stringify(paymentModeMap));
+    }
+  }, [paymentModeMap, activeCycle.id]);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_paidTillMonthMap'), JSON.stringify(paidTillMonthMap));
+    }
+  }, [paidTillMonthMap, activeCycle.id]);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_timestampsMap'), JSON.stringify(timestampsMap));
+    }
+  }, [timestampsMap, activeCycle.id]);
 
   // Firebase Cloud Synchronization State
   const [syncStatus, setSyncStatus] = useState<'synced' | 'syncing' | 'local_only' | 'error'>('local_only');
@@ -232,68 +239,101 @@ export const CollectionStatus: React.FC<Props> = ({
 
   const isRemoteUpdateRef = useRef(false);
   const lastSavedPayloadRef = useRef<string>('');
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Reset state to the newly selected cycle's cache and subscribe to its Firestore collection_entries
   useEffect(() => {
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = null;
+    }
+
+    const cycleId = activeCycle.id;
+    const initialStatus = readCycleMap<Record<string, 'Received' | 'Not Received'>>('collection_paymentStatusMap', {});
+    const initialBills = readCycleMap<Record<string, string>>('collection_customBillNosMap', {});
+    const initialRemarks = readCycleMap<Record<string, string>>('collection_remarksMap', {});
+    const initialRecv = readCycleMap<Record<string, string>>('collection_receivedAmountMap', {});
+    const initialMode = readCycleMap<Record<string, 'CHQEE' | 'CASH'>>('collection_paymentModeMap', {});
+    const initialPaidTill = readCycleMap<Record<string, string>>('collection_paidTillMonthMap', {});
+
+    isRemoteUpdateRef.current = true;
+    setPaymentStatusMap(initialStatus);
+    setCustomBillNosMap(initialBills);
+    setRemarksMap(initialRemarks);
+    setReceivedAmountMap(initialRecv);
+    setPaymentModeMap(initialMode);
+    setPaidTillMonthMap(initialPaidTill);
+    setTimestampsMap(readCycleMap('collection_timestampsMap', {}));
+    setExpandedBuyer(null);
+    setSelectedMonths(readCycleMap<string[]>('collection_selectedMonths', ['all']));
+    lastSavedPayloadRef.current = JSON.stringify({
+      cycleId,
+      paymentStatusMap: initialStatus,
+      customBillNosMap: initialBills,
+      remarksMap: initialRemarks,
+      receivedAmountMap: initialRecv,
+      paymentModeMap: initialMode,
+      paidTillMonthMap: initialPaidTill,
+    });
+
     if (!isFirebaseConfigured()) {
       setSyncStatus('local_only');
       return;
     }
 
     setSyncStatus('syncing');
-    const unsubscribe = subscribeToCollectionEntries(
-      (data) => {
+    const unsubscribe = subscribeToCycleCollectionEntries(
+      cycleId,
+      (remoteData) => {
+        // Guard against stale snapshot arriving after user switched cycles
+        if (activeCycleIdRef.current !== cycleId) return;
+
         isRemoteUpdateRef.current = true;
-        
-        if (data.paymentStatusMap) {
-          setPaymentStatusMap(prev => {
-            const merged = { ...prev, ...data.paymentStatusMap };
-            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-          });
-        }
-        if (data.customBillNosMap) {
-          setCustomBillNosMap(prev => {
-            const merged = { ...prev, ...data.customBillNosMap };
-            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-          });
-        }
-        if (data.remarksMap) {
-          setRemarksMap(prev => {
-            const merged = { ...prev, ...data.remarksMap };
-            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-          });
-        }
-        if (data.receivedAmountMap) {
-          setReceivedAmountMap(prev => {
-            const merged = { ...prev, ...data.receivedAmountMap };
-            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-          });
-        }
-        if (data.paymentModeMap) {
-          setPaymentModeMap(prev => {
-            const merged = { ...prev, ...data.paymentModeMap };
-            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-          });
-        }
-        if (data.paidTillMonthMap) {
-          setPaidTillMonthMap(prev => {
-            const merged = { ...prev, ...data.paidTillMonthMap };
-            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-          });
-        }
+        setPaymentStatusMap(prev => {
+          const merged = { ...prev, ...remoteData.paymentStatusMap };
+          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+        });
+        setCustomBillNosMap(prev => {
+          const merged = { ...prev, ...remoteData.customBillNosMap };
+          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+        });
+        setRemarksMap(prev => {
+          const merged = { ...prev, ...remoteData.remarksMap };
+          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+        });
+        setReceivedAmountMap(prev => {
+          const merged = { ...prev, ...remoteData.receivedAmountMap };
+          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+        });
+        setPaymentModeMap(prev => {
+          const merged = { ...prev, ...remoteData.paymentModeMap };
+          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+        });
+        setPaidTillMonthMap(prev => {
+          const merged = { ...prev, ...remoteData.paidTillMonthMap };
+          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+        });
         setSyncStatus('synced');
         setSyncErrorMessage('');
       },
       (err) => {
+        if (activeCycleIdRef.current !== cycleId) return;
         console.error('Firebase sync error:', err);
         setSyncStatus('error');
         setSyncErrorMessage(err?.message || 'Firestore Database not created or rules missing');
       }
     );
 
-    return () => unsubscribe();
-  }, []);
+    return () => {
+      unsubscribe();
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+    };
+  }, [activeCycle.id]);
 
-  // ⚡ AUTOMATIC REAL-TIME CLOUD AUTO-SYNC (Debounced Background Save)
+  // ⚡ AUTOMATIC REAL-TIME CLOUD AUTO-SYNC (Debounced Background Save, Cycle-Locked)
   const isInitialSyncMount = useRef(true);
 
   useEffect(() => {
@@ -309,47 +349,56 @@ export const CollectionStatus: React.FC<Props> = ({
 
     if (!isFirebaseConfigured()) return;
 
-    const currentPayloadStr = JSON.stringify({
+    const targetCycleId = activeCycle.id;
+    const payload = {
       paymentStatusMap,
       customBillNosMap,
       remarksMap,
       receivedAmountMap,
       paymentModeMap,
       paidTillMonthMap,
-    });
+    };
+    const currentPayloadStr = JSON.stringify({ cycleId: targetCycleId, ...payload });
 
     if (lastSavedPayloadRef.current === currentPayloadStr) {
       return;
     }
 
-    const timer = setTimeout(async () => {
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+    }
+
+    syncTimerRef.current = setTimeout(async () => {
+      // Never write stale state if cycle changed while debounce was pending
+      if (activeCycleIdRef.current !== targetCycleId) return;
       lastSavedPayloadRef.current = currentPayloadStr;
-      const success = await saveCollectionEntriesToFirestore({
-        paymentStatusMap,
-        customBillNosMap,
-        remarksMap,
-        receivedAmountMap,
-        paymentModeMap,
-        paidTillMonthMap,
-      });
+      const success = await saveCycleCollectionEntriesToFirestore(targetCycleId, payload);
+      if (activeCycleIdRef.current !== targetCycleId) return;
       if (success) {
         setSyncStatus('synced');
         setSyncErrorMessage('');
       } else {
         setSyncStatus('error');
+        setSyncErrorMessage('Failed to sync changes to Firestore. Local cache preserved.');
       }
     }, 600);
 
-    return () => clearTimeout(timer);
-  }, [paymentStatusMap, customBillNosMap, remarksMap, receivedAmountMap, paymentModeMap, paidTillMonthMap]);
+    return () => {
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+    };
+  }, [activeCycle.id, paymentStatusMap, customBillNosMap, remarksMap, receivedAmountMap, paymentModeMap, paidTillMonthMap]);
 
   const handleSyncAllToFirestore = async () => {
     if (!isFirebaseConfigured()) {
       alert('Firebase credentials not set in .env.local. Add NEXT_PUBLIC_FIREBASE_* variables to enable Cloud Firestore sync.');
       return;
     }
+    const targetCycleId = activeCycle.id;
     setSyncStatus('syncing');
-    const success = await saveCollectionEntriesToFirestore({
+    const success = await saveCycleCollectionEntriesToFirestore(targetCycleId, {
       paymentStatusMap,
       customBillNosMap,
       remarksMap,
@@ -357,10 +406,13 @@ export const CollectionStatus: React.FC<Props> = ({
       paymentModeMap,
       paidTillMonthMap,
     });
+    if (activeCycleIdRef.current !== targetCycleId) return;
     if (success) {
       setSyncStatus('synced');
+      setSyncErrorMessage('');
     } else {
       setSyncStatus('error');
+      setSyncErrorMessage('Manual sync failed. Local cache preserved.');
     }
   };
 
@@ -485,7 +537,11 @@ export const CollectionStatus: React.FC<Props> = ({
       }
     });
 
-    const activeMonthTag = selectedMonths.length === 1 && !selectedMonthsSet.has('all') ? selectedMonths[0] : 'all';
+    const activePeriodKey = isAllMonths
+      ? '__all__'
+      : selectedMonths.length === 1
+      ? `month::${selectedMonths[0]}`
+      : `months::${[...selectedMonths].sort().join('|')}`;
 
     return Object.values(grouped)
       .sort((a, b) => a.buyer.localeCompare(b.buyer))
@@ -504,8 +560,8 @@ export const CollectionStatus: React.FC<Props> = ({
         const gstAmt = isGst ? item.baseComm * 0.18 : 0;
         const totalPayable = item.baseComm + gstAmt;
 
-        const recvKey = activeMonthTag !== 'all' ? `${item.buyer}_${activeMonthTag}` : item.buyer;
-        const rawRecvStr = receivedAmountMap[recvKey] ?? receivedAmountMap[item.buyer] ?? '';
+        const recvKey = makeReceivedAmountMapKey(item.buyer, activePeriodKey);
+        const rawRecvStr = receivedAmountMap[recvKey] ?? '';
         const receivedAmt = parseFloat(rawRecvStr) || 0;
         const balanceDue = Math.max(0, totalPayable - receivedAmt);
 
@@ -643,28 +699,137 @@ export const CollectionStatus: React.FC<Props> = ({
     };
   }, [filteredBuyers]);
 
+  const activePeriodKey = useMemo(() => {
+    if (isAllMonths) return '__all__';
+    if (selectedMonths.length === 1) return `month::${selectedMonths[0]}`;
+    return `months::${[...selectedMonths].sort().join('|')}`;
+  }, [isAllMonths, selectedMonths]);
+
+  const recordBuyerEditTimestamp = useCallback((buyer: string, isPayment: boolean) => {
+    const nowIso = new Date().toISOString();
+    let result = { createdAt: nowIso, updatedAt: nowIso, lastPaymentAt: isPayment ? nowIso : (null as string | null) };
+    setTimestampsMap((prev) => {
+      const existing = prev[buyer];
+      const next = {
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso,
+        lastPaymentAt: isPayment ? nowIso : existing?.lastPaymentAt || null,
+      };
+      result = next;
+      return { ...prev, [buyer]: next };
+    });
+    return result;
+  }, []);
+
+  const appendDiffLedgerEntry = useCallback(
+    (buyer: string, prevAmt: number, nextAmt: number, mode: 'CASH' | 'CHQEE', remarks: string) => {
+      const diff = Math.round((nextAmt - prevAmt) * 100) / 100;
+      if (diff === 0) return;
+
+      const buyerId = getPermanentBuyerId(buyer);
+      const nowIso = new Date().toISOString();
+      const today = nowIso.slice(0, 10);
+      const isPositive = diff > 0;
+      const entryId = `led_edit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+      const entry: BuyerLedgerEntry = {
+        id: entryId,
+        buyerId,
+        buyerName: buyer,
+        billingCycleId: activeCycle.id,
+        entryDate: today,
+        recordedAt: nowIso,
+        entryType: isPositive ? 'payment_received' : 'correction_reversal',
+        particulars: isPositive
+          ? `Received Amt Edit (+₹${diff.toFixed(2)})`
+          : `Received Amt Correction (-₹${Math.abs(diff).toFixed(2)})`,
+        debit: isPositive ? 0 : Math.abs(diff),
+        credit: isPositive ? diff : 0,
+        paymentMode: mode,
+        runningBalance: 0,
+        remarks: remarks || `Updated cumulative received from ₹${prevAmt.toFixed(2)} to ₹${nextAmt.toFixed(2)}`,
+        idempotencyKey: entryId,
+      };
+
+      if (typeof window !== 'undefined') {
+        const lsKey = `brokerage_v2_buyer_${buyerId}`;
+        let state: BuyerDetailState;
+        try {
+          const raw = localStorage.getItem(lsKey);
+          state = raw
+            ? (JSON.parse(raw) as BuyerDetailState)
+            : {
+                buyerId,
+                buyerName: buyer,
+                cycles: [],
+                ledger: [],
+                payments: [],
+                bills: {},
+                timestamps: { createdAt: nowIso, updatedAt: nowIso, lastPaymentAt: isPositive ? nowIso : null },
+              };
+        } catch {
+          state = {
+            buyerId,
+            buyerName: buyer,
+            cycles: [],
+            ledger: [],
+            payments: [],
+            bills: {},
+            timestamps: { createdAt: nowIso, updatedAt: nowIso, lastPaymentAt: isPositive ? nowIso : null },
+          };
+        }
+        state.ledger = recomputeLedgerRunningBalances([...state.ledger, entry]);
+        state.timestamps = {
+          createdAt: state.timestamps.createdAt || nowIso,
+          updatedAt: nowIso,
+          lastPaymentAt: isPositive ? nowIso : state.timestamps.lastPaymentAt,
+        };
+        localStorage.setItem(lsKey, JSON.stringify(state));
+        setExternalLedgerTick((t) => t + 1);
+      }
+
+      if (isFirebaseConfigured()) {
+        saveBuyerLedgerEntryToFirestore(buyerId, buyer, entry);
+      }
+    },
+    [activeCycle.id]
+  );
+
   // ⚡ PERFORMANCE OPTIMIZATION 4: useCallback for handlers to stabilize table inputs
   const togglePaymentMode = useCallback((buyer: string, currentMode?: string) => {
+    const cycleId = activeCycle.id;
+    const ts = recordBuyerEditTimestamp(buyer, false);
     setPaymentModeMap(prev => {
       const activeMode = prev[buyer] || currentMode || 'CASH';
       const nextMode = activeMode === 'CHQEE' ? 'CASH' : 'CHQEE';
-      saveBuyerEntryToFirestore(buyer, { paymentMode: nextMode });
+      saveCycleBuyerEntryToFirestore(cycleId, buyer, { paymentMode: nextMode, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
       return { ...prev, [buyer]: nextMode };
     });
-  }, []);
+  }, [activeCycle.id, recordBuyerEditTimestamp]);
 
   const handleReceivedAmtChange = useCallback((buyer: string, val: string) => {
-    const activeMonthTag = selectedMonths.length === 1 && !selectedMonths.includes('all') ? selectedMonths[0] : 'all';
-    const recvKey = activeMonthTag !== 'all' ? `${buyer}_${activeMonthTag}` : buyer;
+    const cycleId = activeCycle.id;
+    const recvKey = makeReceivedAmountMapKey(buyer, activePeriodKey);
+    const prevAmt = parseFloat(receivedAmountMap[recvKey] || '0') || 0;
+    const nextAmt = parseFloat(val || '0') || 0;
+    const ts = recordBuyerEditTimestamp(buyer, true);
     setReceivedAmountMap(prev => ({ ...prev, [recvKey]: val }));
-    saveBuyerEntryToFirestore(buyer, { receivedAmount: { key: recvKey, val } });
-  }, [selectedMonths]);
+    appendDiffLedgerEntry(buyer, prevAmt, nextAmt, paymentModeMap[buyer] || 'CASH', remarksMap[buyer] || '');
+    saveCycleBuyerEntryToFirestore(cycleId, buyer, {
+      receivedAmount: { periodKey: activePeriodKey, val },
+      createdAt: ts.createdAt,
+      updatedAt: ts.updatedAt,
+      lastPaymentAt: ts.lastPaymentAt || undefined,
+    });
+  }, [activeCycle.id, activePeriodKey, receivedAmountMap, paymentModeMap, remarksMap, recordBuyerEditTimestamp, appendDiffLedgerEntry]);
 
   const handlePaidTillMonthChange = useCallback((buyer: string, val: string) => {
+    const cycleId = activeCycle.id;
+    const ts = recordBuyerEditTimestamp(buyer, true);
     setPaidTillMonthMap(prev => ({ ...prev, [buyer]: val }));
 
-    const activeMonthTag = selectedMonths.length === 1 && !selectedMonths.includes('all') ? selectedMonths[0] : 'all';
-    const recvKey = activeMonthTag !== 'all' ? `${buyer}_${activeMonthTag}` : buyer;
+    const recvKey = makeReceivedAmountMapKey(buyer, activePeriodKey);
+    const prevAmt = parseFloat(receivedAmountMap[recvKey] || '0') || 0;
 
     let newRecvVal = '0';
     if (val !== 'None') {
@@ -704,28 +869,42 @@ export const CollectionStatus: React.FC<Props> = ({
       newRecvVal = (cumBaseComm + cumGst).toFixed(2);
     }
 
+    const nextAmt = parseFloat(newRecvVal) || 0;
     setReceivedAmountMap(prev => ({ ...prev, [recvKey]: newRecvVal }));
-    saveBuyerEntryToFirestore(buyer, { paidTillMonth: val, receivedAmount: { key: recvKey, val: newRecvVal } });
-  }, [availableMonthsList, parsedRows, paymentModeMap, commissionType, commissionRate, fixedRate, selectedMonths]);
+    appendDiffLedgerEntry(buyer, prevAmt, nextAmt, paymentModeMap[buyer] || 'CASH', `Paid Till: ${val}`);
+    saveCycleBuyerEntryToFirestore(cycleId, buyer, {
+      paidTillMonth: val,
+      receivedAmount: { periodKey: activePeriodKey, val: newRecvVal },
+      createdAt: ts.createdAt,
+      updatedAt: ts.updatedAt,
+      lastPaymentAt: ts.lastPaymentAt || undefined,
+    });
+  }, [activeCycle.id, activePeriodKey, availableMonthsList, parsedRows, paymentModeMap, receivedAmountMap, commissionType, commissionRate, fixedRate, recordBuyerEditTimestamp, appendDiffLedgerEntry]);
 
   const togglePaymentStatus = useCallback((buyer: string, currentStatus?: string) => {
+    const cycleId = activeCycle.id;
+    const ts = recordBuyerEditTimestamp(buyer, false);
     setPaymentStatusMap(prev => {
       const activeStatus = prev[buyer] || currentStatus || 'Not Received';
       const nextStatus = activeStatus === 'Received' ? 'Not Received' : 'Received';
-      saveBuyerEntryToFirestore(buyer, { paymentStatus: nextStatus });
+      saveCycleBuyerEntryToFirestore(cycleId, buyer, { paymentStatus: nextStatus, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
       return { ...prev, [buyer]: nextStatus };
     });
-  }, []);
+  }, [activeCycle.id, recordBuyerEditTimestamp]);
 
   const handleBillNosChange = useCallback((buyer: string, val: string) => {
+    const cycleId = activeCycle.id;
+    const ts = recordBuyerEditTimestamp(buyer, false);
     setCustomBillNosMap(prev => ({ ...prev, [buyer]: val }));
-    saveBuyerEntryToFirestore(buyer, { customBillNo: val });
-  }, []);
+    saveCycleBuyerEntryToFirestore(cycleId, buyer, { customBillNo: val, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
+  }, [activeCycle.id, recordBuyerEditTimestamp]);
 
   const handleRemarksChange = useCallback((buyer: string, val: string) => {
+    const cycleId = activeCycle.id;
+    const ts = recordBuyerEditTimestamp(buyer, false);
     setRemarksMap(prev => ({ ...prev, [buyer]: val }));
-    saveBuyerEntryToFirestore(buyer, { remark: val });
-  }, []);
+    saveCycleBuyerEntryToFirestore(cycleId, buyer, { remark: val, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
+  }, [activeCycle.id, recordBuyerEditTimestamp]);
 
   // PDF Generation
   const generateCollectionDueListPDF = async () => {
@@ -942,7 +1121,7 @@ export const CollectionStatus: React.FC<Props> = ({
         .replace(/[^a-zA-Z0-9_]/g, '');
     }
     const monthSuffix = pdfMonthFilter === 'all' ? '' : `_${pdfMonthFilter.replace(/\s+/g, '_')}`;
-    doc.save(`Collection_Due_List_${placeSuffix}${monthSuffix}.pdf`);
+    doc.save(`Collection_Due_List_${activeCycle.shortLabel}_${placeSuffix}${monthSuffix}.pdf`);
   };
 
   return (
@@ -1401,9 +1580,10 @@ export const CollectionStatus: React.FC<Props> = ({
                 filteredBuyers.map((b, idx) => {
                   const isTallied = b.tallyStatus === 'Tallied';
                   const isPartial = b.tallyStatus === 'Partial';
+                  const isExpanded = expandedBuyer === b.buyer;
                   return (
+                    <React.Fragment key={b.buyer}>
                     <tr
-                      key={b.buyer}
                       style={{
                         borderBottom: '1px solid rgba(255,255,255,0.05)',
                         background: isTallied
@@ -1417,7 +1597,11 @@ export const CollectionStatus: React.FC<Props> = ({
                       <td style={{ padding: '8px', textAlign: 'center', color: '#64748b', fontWeight: 600 }}>
                         {idx + 1}
                       </td>
-                      <td style={{ padding: '8px', fontWeight: 700, color: '#f1f5f9' }}>
+                      <td
+                        onClick={() => setExpandedBuyer(prev => (prev === b.buyer ? null : b.buyer))}
+                        style={{ padding: '8px', fontWeight: 700, color: '#f1f5f9', cursor: 'pointer' }}
+                        title="Click to expand buyer ledger & billing cycles"
+                      >
                         {b.buyer}
                       </td>
                       <td style={{ padding: '8px 4px', color: '#cbd5e1', maxWidth: '65px' }}>
@@ -1604,6 +1788,30 @@ export const CollectionStatus: React.FC<Props> = ({
                         />
                       </td>
                     </tr>
+                    {isExpanded && (
+                      <tr>
+                        <td colSpan={14} style={{ padding: 0, borderBottom: '1px solid rgba(59, 130, 246, 0.3)' }}>
+                          <BuyerDetailPanel
+                            buyerName={b.buyer}
+                            buyerPlace={b.place}
+                            activeCycle={activeCycle}
+                            allTransactions={allTransactions && allTransactions.length > 0 ? allTransactions : data}
+                            commissionType={commissionType}
+                            commissionRate={commissionRate}
+                            fixedRate={fixedRate}
+                            companyName={companyName}
+                            bankDetails={bankDetails}
+                            companyPhone={companyPhone}
+                            companyPAN={companyPAN}
+                            companyGST={companyGST}
+                            showGstInPdf={showGstInPdf}
+                            initialTimestamps={timestampsMap[b.buyer]}
+                            externalLedgerTick={externalLedgerTick}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                    </React.Fragment>
                   );
                 })
               )}
