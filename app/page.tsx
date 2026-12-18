@@ -1462,55 +1462,52 @@ export default function Home() {
                     <div
                       className="liquid-glass-panel liquid-card"
                       style={{
-                        border: '1px solid rgba(56, 189, 248, 0.28)',
-                        borderRadius: '14px',
-                        padding: '0.9rem 1.1rem',
-                        position: 'relative',
-                        overflow: 'hidden',
+                        background: 'linear-gradient(180deg, rgba(56, 189, 248, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
+                        border: '1px solid rgba(56, 189, 248, 0.42)',
+                        borderRadius: '16px',
+                        padding: '0.95rem 1.1rem',
+                        boxShadow: 'inset 0 1px 0 rgba(186, 230, 253, 0.25), 0 10px 24px -10px rgba(56, 189, 248, 0.22)',
                       }}
                     >
-                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '2.5px', background: 'linear-gradient(90deg, #38bdf8, #3b82f6)' }} />
                       <span style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>📦 Total Quantity</span>
                       <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#f8fafc', marginTop: '4px' }}>
                         {totalQuantity.toFixed(2)} <span style={{ fontSize: '12px', fontWeight: 600, color: '#94a3b8' }}>qtl</span>
                       </div>
-                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
+                      <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
                     </div>
 
                     <div
                       className="liquid-glass-panel liquid-card"
                       style={{
-                        border: '1px solid rgba(16, 185, 129, 0.28)',
-                        borderRadius: '14px',
-                        padding: '0.9rem 1.1rem',
-                        position: 'relative',
-                        overflow: 'hidden',
+                        background: 'linear-gradient(180deg, rgba(16, 185, 129, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
+                        border: '1px solid rgba(52, 211, 153, 0.42)',
+                        borderRadius: '16px',
+                        padding: '0.95rem 1.1rem',
+                        boxShadow: 'inset 0 1px 0 rgba(167, 243, 208, 0.25), 0 10px 24px -10px rgba(16, 185, 129, 0.22)',
                       }}
                     >
-                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '2.5px', background: 'linear-gradient(90deg, #10b981, #059669)' }} />
                       <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 Total Net Amount</span>
                       <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#34d399', marginTop: '4px' }}>
                         ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </div>
-                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
+                      <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
                     </div>
 
                     <div
                       className="liquid-glass-panel liquid-card"
                       style={{
-                        border: '1px solid rgba(251, 191, 36, 0.28)',
-                        borderRadius: '14px',
-                        padding: '0.9rem 1.1rem',
-                        position: 'relative',
-                        overflow: 'hidden',
+                        background: 'linear-gradient(180deg, rgba(251, 191, 36, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
+                        border: '1px solid rgba(251, 191, 36, 0.42)',
+                        borderRadius: '16px',
+                        padding: '0.95rem 1.1rem',
+                        boxShadow: 'inset 0 1px 0 rgba(253, 230, 138, 0.25), 0 10px 24px -10px rgba(251, 191, 36, 0.22)',
                       }}
                     >
-                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '2.5px', background: 'linear-gradient(90deg, #fbbf24, #d97706)' }} />
                       <span style={{ fontSize: '11px', fontWeight: 700, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💵 Total Commission</span>
                       <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fbbf24', marginTop: '4px' }}>
                         ₹{totalCommission.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </div>
-                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
+                      <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
                     </div>
                   </div>
                 )}
