@@ -1403,19 +1403,19 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
           </span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
             <button type="button" disabled={selectedEntries.length === 0} onClick={handlePreviewCombined} className="liquid-btn-secondary liquid-btn-compact">
-              Preview Combined PDF
+              👁 Preview Combined PDF
             </button>
-            <button type="button" disabled={selectedEntries.length === 0} onClick={handlePrintCombined} className="liquid-btn-secondary liquid-btn-compact">
-              Print Combined PDF
+            <button type="button" disabled={selectedEntries.length === 0} onClick={handlePrintCombined} className="liquid-btn-amber liquid-btn-compact">
+              🖨 Print Combined PDF
             </button>
             <button type="button" disabled={selectedEntries.length === 0} onClick={handleDownloadMerged} className="liquid-btn-primary liquid-btn-compact">
-              Download Combined PDF
+              ⬇ Download Combined PDF
             </button>
-            <button type="button" disabled={selectedEntries.length === 0} onClick={handleDownloadZip} className="liquid-btn-secondary liquid-btn-compact">
-              Download ZIP
+            <button type="button" disabled={selectedEntries.length === 0} onClick={handleDownloadZip} className="liquid-btn-violet liquid-btn-compact">
+              📦 Download ZIP
             </button>
-            <button type="button" disabled={selectedEntries.length === 0} onClick={handleGenerateIndividual} className="liquid-btn-primary liquid-btn-compact">
-              Generate Individual PDFs
+            <button type="button" disabled={selectedEntries.length === 0} onClick={handleGenerateIndividual} className="liquid-btn-success liquid-btn-compact">
+              📄 Generate Individual PDFs
             </button>
           </div>
         </div>

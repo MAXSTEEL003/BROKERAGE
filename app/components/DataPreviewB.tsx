@@ -1088,17 +1088,17 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button className="liquid-btn-secondary liquid-btn-compact" onClick={exportToPDF}>
-              Export to PDF
+              📄 Export to PDF
             </button>
             <button
-              className="liquid-btn-secondary liquid-btn-compact"
+              className="liquid-btn-amber liquid-btn-compact"
               onClick={() => {
                 setDueListSelectedPlaces(selectedShopLoc ? [selectedShopLoc] : ['all']);
                 setShowDueListModal(true);
               }}
               disabled={data.length === 0}
             >
-              Brokerage Due List (PDF)
+              📋 Brokerage Due List (PDF)
             </button>
             <button
               className="liquid-btn-primary liquid-btn-compact"
@@ -1106,10 +1106,10 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
               disabled={pdfLoading}
             >
               {pdfLoading && <span className="liquid-spinner" />}
-              {pdfLoading ? 'Generating…' : 'Generate All Buyer PDFs'}
+              {pdfLoading ? 'Generating…' : '⚡ Generate All Buyer PDFs'}
             </button>
             <button
-              className="liquid-btn-secondary liquid-btn-compact"
+              className="liquid-btn-violet liquid-btn-compact"
               onClick={() => setShowMergeModal(true)}
             >
               🔀 Merge &amp; Print Across Cycles

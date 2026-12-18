@@ -104,8 +104,8 @@ const buildRows = (
     const rate = isNidhiAgro
       ? '1%'
       : commissionType === 'percentage'
-      ? `${(commissionRate * 100).toFixed(2)}%`
-      : `${fixedRate}`;
+        ? `${(commissionRate * 100).toFixed(2)}%`
+        : `${fixedRate}`;
 
     const quantityNum = parseFloat(String(quantity)) || 0;
     const amountNum = parseFloat(String(amount)) || 0;
@@ -344,7 +344,7 @@ const buildBrokerageDueListPDF = async (params: {
     includeCommissionSummary = false,
     includeGST = false,
     includeTotalAfterGST = false,
-    showQRCode = true,
+    showQRCode = false,
   } = params;
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
@@ -473,20 +473,20 @@ const buildBrokerageDueListPDF = async (params: {
 
   const columnStyles = includeCommissionColumn
     ? {
-        0: { halign: 'center', cellWidth: 24 },
-        1: { halign: 'left', cellWidth: 155 },
-        2: { halign: 'center', cellWidth: 80 },
-        3: { halign: 'right', cellWidth: 78 },
-        4: { halign: 'right', cellWidth: 98 },
-        5: { halign: 'left', cellWidth: 110 },
-      }
+      0: { halign: 'center', cellWidth: 24 },
+      1: { halign: 'left', cellWidth: 155 },
+      2: { halign: 'center', cellWidth: 80 },
+      3: { halign: 'right', cellWidth: 78 },
+      4: { halign: 'right', cellWidth: 98 },
+      5: { halign: 'left', cellWidth: 110 },
+    }
     : {
-        0: { halign: 'center', cellWidth: 28 },
-        1: { halign: 'left', cellWidth: 195 },
-        2: { halign: 'center', cellWidth: 95 },
-        3: { halign: 'right', cellWidth: 95 },
-        4: { halign: 'left', cellWidth: 132 },
-      };
+      0: { halign: 'center', cellWidth: 28 },
+      1: { halign: 'left', cellWidth: 195 },
+      2: { halign: 'center', cellWidth: 95 },
+      3: { halign: 'right', cellWidth: 95 },
+      4: { halign: 'left', cellWidth: 132 },
+    };
 
   autoTable(doc, {
     startY: finalY,
@@ -970,33 +970,24 @@ const DataPreview: React.FC<Props> = ({
         <div className="header-title">
           <h3>Miller Side View</h3>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <button className="export-button" onClick={exportToPDF}>Export to PDF</button>
+            <button className="liquid-btn-secondary liquid-btn-compact" onClick={exportToPDF}>📄 Export to PDF</button>
             <button
-              className="export-button"
+              className="liquid-btn-amber liquid-btn-compact"
               onClick={() => {
                 setDueListSelectedPlaces(selectedShopLoc ? [selectedShopLoc] : ['all']);
                 setShowDueListModal(true);
               }}
               disabled={data.length === 0}
-              style={{
-                background: '#d97706',
-                cursor: data.length === 0 ? 'not-allowed' : 'pointer',
-                opacity: data.length === 0 ? 0.5 : 1,
-              }}
             >
-              Brokerage Due List (PDF)
+              📋 Brokerage Due List (PDF)
             </button>
             <button
-              className="export-button"
+              className="liquid-btn-primary liquid-btn-compact"
               onClick={handleGenerateAllPDFs}
               disabled={pdfLoading || data.length === 0}
-              style={{
-                background: pdfLoading ? '#6c757d' : '#7c2d12',
-                cursor: pdfLoading ? 'not-allowed' : 'pointer',
-                opacity: data.length === 0 ? 0.5 : 1,
-              }}
             >
-              {pdfLoading ? 'Generating…' : 'Generate All Miller PDFs'}
+              {pdfLoading && <span className="liquid-spinner" />}
+              {pdfLoading ? 'Generating…' : '⚡ Generate All Miller PDFs'}
             </button>
           </div>
         </div>
@@ -1222,17 +1213,17 @@ const DataPreview: React.FC<Props> = ({
                 onClick={async () => {
                   setShowDueListModal(false);
                   const isAll = dueListSelectedPlaces.includes('all') ||
-                                dueListSelectedPlaces.length === 0 ||
-                                dueListSelectedPlaces.length === placesListForModal.length;
+                    dueListSelectedPlaces.length === 0 ||
+                    dueListSelectedPlaces.length === placesListForModal.length;
 
                   const selectedSet = new Set(dueListSelectedPlaces.map(p => p.toLowerCase()));
 
                   const filteredRows = isAll
                     ? data
                     : data.filter(row => {
-                        const p = (row['SHOP LOC'] || row['SHOP LOCATION'] || row['PLACE'] || row['LOCATION'] || row['CITY'] || row['ROAD'] || '').toString().trim().toLowerCase();
-                        return selectedSet.has(p);
-                      });
+                      const p = (row['SHOP LOC'] || row['SHOP LOCATION'] || row['PLACE'] || row['LOCATION'] || row['CITY'] || row['ROAD'] || '').toString().trim().toLowerCase();
+                      return selectedSet.has(p);
+                    });
 
                   const placeLabel = isAll
                     ? 'All Places'
