@@ -318,7 +318,7 @@ export const CollectionStatus: React.FC<Props> = ({
       },
       (err) => {
         if (activeCycleIdRef.current !== cycleId) return;
-        console.error('Firebase sync error:', err);
+        console.warn('Firebase sync error:', err?.message || err);
         setSyncStatus('error');
         setSyncErrorMessage(err?.message || 'Firestore Database not created or rules missing');
       }

@@ -86,7 +86,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   externalLedgerTick = 0,
 }) => {
   const buyerId = useMemo(() => getPermanentBuyerId(buyerName), [buyerName]);
-  const [activeTab, setActiveTab] = useState<'ledger' | 'cycles' | 'bills'>('ledger');
+  const [activeTab, setActiveTab] = useState<'ledger' | 'cycles' | 'bills'>('bills');
   const [loading, setLoading] = useState(false);
 
   const [detailState, setDetailState] = useState<BuyerDetailState>(() => {

@@ -112,6 +112,17 @@ export default function Home() {
   const [fromDate, setFromDate] = useState<Date | null>(() => getCycleDateBounds(DEFAULT_BILLING_CYCLES[0]).from);
   const [toDate, setToDate] = useState<Date | null>(() => getCycleDateBounds(DEFAULT_BILLING_CYCLES[0]).to);
 
+  const hasHydratedRef = useRef(false);
+  const hydratedSettingsCycleRef = useRef<string | null>(null);
+
+  const safeLocalStorageSet = (key: string, value: string) => {
+    try {
+      localStorage.setItem(key, value);
+    } catch (err) {
+      console.warn(`localStorage write skipped for ${key}:`, err);
+    }
+  };
+
   const handleDateRangeChange = (from: Date, to: Date) => {
     setFromDate(from);
     setToDate(to);
@@ -184,6 +195,7 @@ export default function Home() {
     if (storedQRImg) setCustomQRImage(storedQRImg);
     const storedGstInPdf = localStorage.getItem('showGstInPdf');
     if (storedGstInPdf !== null) setShowGstInPdf(storedGstInPdf === 'true');
+    hasHydratedRef.current = true;
 
     // Restore saved billing cycles & activeCycleId
     const storedCycles = localStorage.getItem('brokerage_v2_cycles');
@@ -252,6 +264,7 @@ export default function Home() {
       setFixedRate(activeCycle.settings.fixedRate);
       setCalculationSide(activeCycle.settings.calculationSide);
     }
+    hydratedSettingsCycleRef.current = cycleId;
 
     // Restore cached transactions for this cycle
     let cachedRows: any[] = [];
@@ -301,41 +314,41 @@ export default function Home() {
     };
   }, [isClient, activeCycle.id]);
 
-  // Persist cycle-specific calculation settings
+  // Persist cycle-specific calculation settings (only after cycle settings have hydrated)
   useEffect(() => {
-    if (!isClient) return;
-    localStorage.setItem(
+    if (!isClient || hydratedSettingsCycleRef.current !== activeCycle.id) return;
+    safeLocalStorageSet(
       getCycleStorageKey(activeCycle.id, 'settings'),
       JSON.stringify({ commissionType, commissionRate, fixedRate, calculationSide })
     );
   }, [isClient, activeCycle.id, commissionType, commissionRate, fixedRate, calculationSide]);
 
   useEffect(() => {
-    if (isClient) localStorage.setItem('companyName', companyName);
+    if (isClient && hasHydratedRef.current) safeLocalStorageSet('companyName', companyName);
   }, [companyName, isClient]);
 
   useEffect(() => {
-    if (isClient) localStorage.setItem('bankDetails', JSON.stringify(bankDetails));
+    if (isClient && hasHydratedRef.current) safeLocalStorageSet('bankDetails', JSON.stringify(bankDetails));
   }, [bankDetails, isClient]);
 
   useEffect(() => {
-    if (isClient) localStorage.setItem('companyPhone', companyPhone);
+    if (isClient && hasHydratedRef.current) safeLocalStorageSet('companyPhone', companyPhone);
   }, [companyPhone, isClient]);
 
   useEffect(() => {
-    if (isClient) localStorage.setItem('companyPAN', companyPAN);
+    if (isClient && hasHydratedRef.current) safeLocalStorageSet('companyPAN', companyPAN);
   }, [companyPAN, isClient]);
 
   useEffect(() => {
-    if (isClient) localStorage.setItem('companyGST', companyGST);
+    if (isClient && hasHydratedRef.current) safeLocalStorageSet('companyGST', companyGST);
   }, [companyGST, isClient]);
 
   useEffect(() => {
-    if (isClient) localStorage.setItem('showQRCode', String(showQRCode));
+    if (isClient && hasHydratedRef.current) safeLocalStorageSet('showQRCode', String(showQRCode));
   }, [showQRCode, isClient]);
 
   useEffect(() => {
-    if (isClient) localStorage.setItem('showGstInPdf', String(showGstInPdf));
+    if (isClient && hasHydratedRef.current) safeLocalStorageSet('showGstInPdf', String(showGstInPdf));
   }, [showGstInPdf, isClient]);
 
   const handleSelectCycle = (cycleId: string) => {
@@ -393,10 +406,10 @@ export default function Home() {
       }
 
       if (isClient) {
-        localStorage.setItem(getCycleStorageKey(targetCycleId, 'transactions'), JSON.stringify(nextRows));
+        safeLocalStorageSet(getCycleStorageKey(targetCycleId, 'transactions'), JSON.stringify(nextRows));
       }
 
-      // Record import history on the active cycle
+      // Record import history on the active cycle (lightweight metadata, no embedded full-dataset snapshot)
       const updatedCycle: BillingCycle = {
         ...activeCycle,
         importHistory: [result.batchMeta, ...(activeCycle.importHistory || [])],
@@ -404,7 +417,7 @@ export default function Home() {
       };
       setCycles((prev) => {
         const next = prev.map((c) => (c.id === targetCycleId ? updatedCycle : c));
-        if (isClient) localStorage.setItem('brokerage_v2_cycles', JSON.stringify(next));
+        if (isClient) safeLocalStorageSet('brokerage_v2_cycles', JSON.stringify(next));
         return next;
       });
 
@@ -506,7 +519,6 @@ export default function Home() {
       ambiguousCount: reconciliation.ambiguousItems.length,
       modifiedDiffs: reconciliation.modifiedItems.map((m) => m.diff),
       affectedBillRefs: reconciliation.affectedBills,
-      snapshotRows: nextDatasetRows,
     };
 
     const updatedHistory = (activeCycle.importHistory || []).map((b) => {
@@ -572,11 +584,11 @@ export default function Home() {
       applyRowsToLocalDerivedState(nextAllCycleRows);
     }
     if (isClient) {
-      localStorage.setItem(getCycleStorageKey(targetCycleId, 'transactions'), JSON.stringify(nextAllCycleRows));
+      safeLocalStorageSet(getCycleStorageKey(targetCycleId, 'transactions'), JSON.stringify(nextAllCycleRows));
     }
     setCycles((prev) => {
       const next = prev.map((c) => (c.id === targetCycleId ? updatedCycle : c));
-      if (isClient) localStorage.setItem('brokerage_v2_cycles', JSON.stringify(next));
+      if (isClient) safeLocalStorageSet('brokerage_v2_cycles', JSON.stringify(next));
       return next;
     });
   };
@@ -1020,6 +1032,196 @@ export default function Home() {
 
             {error && <div className="error-alert">{error}</div>}
 
+            {/* ── PDF Settings (company name + bank details) — always loaded independently of Excel data ── */}
+            <div className="pdf-settings">
+              <p className="pdf-settings__title">PDF Settings</p>
+
+              {/* Company name */}
+              <div className="pdf-settings__row">
+                <label htmlFor="companyNameInput" className="pdf-settings__label">Company Name</label>
+                <input
+                  id="companyNameInput"
+                  type="text"
+                  value={companyName}
+                  onChange={e => setCompanyName(e.target.value)}
+                  className="pdf-settings__input"
+                />
+              </div>
+
+              {/* Bank details */}
+              <p className="pdf-settings__subtitle">Bank Details</p>
+              <div className="pdf-settings__bank-grid">
+                {(['accName', 'accNo', 'bankName', 'ifsc', 'upi'] as const).map(field => (
+                  <div key={field} className="pdf-settings__bank-field">
+                    <label className="pdf-settings__bank-label">
+                      {field === 'accName' ? 'Acc Name' : field === 'accNo' ? 'A/C No' : field === 'bankName' ? 'Bank' : field === 'ifsc' ? 'IFSC' : 'UPI'}
+                    </label>
+                    <input
+                      type="text"
+                      value={bankDetails[field]}
+                      onChange={e => setBankDetails(prev => ({ ...prev, [field]: e.target.value }))}
+                      className="pdf-settings__input"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {/* Additional company details: Phone / PAN / GST */}
+              <p className="pdf-settings__subtitle">Company Details (for PDF header)</p>
+              <div className="pdf-settings__bank-grid">
+                <div className="pdf-settings__bank-field">
+                  <label className="pdf-settings__bank-label">Phone</label>
+                  <input
+                    type="text"
+                    value={companyPhone}
+                    onChange={e => setCompanyPhone(e.target.value)}
+                    className="pdf-settings__input"
+                  />
+                </div>
+                <div className="pdf-settings__bank-field">
+                  <label className="pdf-settings__bank-label">PAN No</label>
+                  <input
+                    type="text"
+                    value={companyPAN}
+                    onChange={e => setCompanyPAN(e.target.value)}
+                    className="pdf-settings__input"
+                  />
+                </div>
+                <div className="pdf-settings__bank-field">
+                  <label className="pdf-settings__bank-label">GST No</label>
+                  <input
+                    type="text"
+                    value={companyGST}
+                    onChange={e => setCompanyGST(e.target.value)}
+                    className="pdf-settings__input"
+                  />
+                </div>
+              </div>
+
+              {/* QR Code Settings */}
+              <p className="pdf-settings__subtitle" style={{ marginTop: '1.25rem' }}>QR Code Settings</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: '#f1f5f9' }}>
+                  <input
+                    type="checkbox"
+                    checked={showQRCode}
+                    onChange={e => setShowQRCode(e.target.checked)}
+                    style={{ width: '16px', height: '16px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                  />
+                  Include QR Code (Scan to Pay) in PDF
+                </label>
+
+                {showQRCode && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.25rem' }}>
+                    <label
+                      style={{
+                        background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
+                        color: '#fff',
+                        padding: '6px 14px',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      📷 {customQRImage ? 'Change QR Image' : 'Upload Custom QR Image'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        onChange={e => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            const reader = new FileReader();
+                            reader.onloadend = () => {
+                              const res = reader.result as string;
+                              setCustomQRImage(res);
+                              if (isClient) safeLocalStorageSet('customQRImage', res);
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                      />
+                    </label>
+
+                    {customQRImage && (
+                      <>
+                        <img
+                          src={customQRImage}
+                          alt="Custom QR Preview"
+                          style={{ width: '36px', height: '36px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)', objectFit: 'cover' }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCustomQRImage(null);
+                            localStorage.removeItem('customQRImage');
+                          }}
+                          style={{
+                            background: 'transparent',
+                            border: '1px solid rgba(239, 68, 68, 0.4)',
+                            color: '#f87171',
+                            padding: '4px 10px',
+                            borderRadius: '6px',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Reset Default
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* GST Amount & Total After GST Option */}
+              <p className="pdf-settings__subtitle" style={{ marginTop: '1.25rem' }}>GST Breakdown in PDF</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowGstInPdf(prev => !prev)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.625rem',
+                      padding: '8px 18px',
+                      borderRadius: '8px',
+                      fontSize: '0.85rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease',
+                      border: showGstInPdf ? '1px solid rgba(16, 185, 129, 0.5)' : '1px solid rgba(239, 68, 68, 0.4)',
+                      background: showGstInPdf
+                        ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(5, 150, 105, 0.15))'
+                        : 'linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(185, 28, 28, 0.1))',
+                      color: showGstInPdf ? '#34d399' : '#f87171',
+                      boxShadow: showGstInPdf ? '0 2px 10px rgba(16, 185, 129, 0.2)' : 'none',
+                    }}
+                  >
+                    <span style={{
+                      width: '10px',
+                      height: '10px',
+                      borderRadius: '50%',
+                      backgroundColor: showGstInPdf ? '#10b981' : '#ef4444',
+                      boxShadow: showGstInPdf ? '0 0 8px #10b981' : '0 0 8px #ef4444',
+                    }} />
+                    GST Amount & Total After GST: {showGstInPdf ? 'ON' : 'OFF'}
+                  </button>
+                  <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                    {showGstInPdf
+                      ? '18% GST Amount & Total After GST will be included in PDF'
+                      : '18% GST Amount & Total After GST will be hidden in PDF'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
             {excelData.length > 0 && (
               <>
                 <FilterControls
@@ -1102,196 +1304,6 @@ export default function Home() {
                     <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
                   </div>
                 </div>
-
-                {/* ── PDF Settings (company name + bank details) ── */}
-                <div className="pdf-settings">
-                  <p className="pdf-settings__title">PDF Settings</p>
-
-                  {/* Company name */}
-                  <div className="pdf-settings__row">
-                    <label htmlFor="companyNameInput" className="pdf-settings__label">Company Name</label>
-                    <input
-                      id="companyNameInput"
-                      type="text"
-                      value={companyName}
-                      onChange={e => setCompanyName(e.target.value)}
-                      className="pdf-settings__input"
-                    />
-                  </div>
-
-                  {/* Bank details */}
-                  <p className="pdf-settings__subtitle">Bank Details</p>
-                  <div className="pdf-settings__bank-grid">
-                    {(['accName', 'accNo', 'bankName', 'ifsc', 'upi'] as const).map(field => (
-                      <div key={field} className="pdf-settings__bank-field">
-                        <label className="pdf-settings__bank-label">
-                          {field === 'accName' ? 'Acc Name' : field === 'accNo' ? 'A/C No' : field === 'bankName' ? 'Bank' : field === 'ifsc' ? 'IFSC' : 'UPI'}
-                        </label>
-                        <input
-                          type="text"
-                          value={bankDetails[field]}
-                          onChange={e => setBankDetails(prev => ({ ...prev, [field]: e.target.value }))}
-                          className="pdf-settings__input"
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Additional company details: Phone / PAN / GST */}
-                  <p className="pdf-settings__subtitle">Company Details (for PDF header)</p>
-                  <div className="pdf-settings__bank-grid">
-                    <div className="pdf-settings__bank-field">
-                      <label className="pdf-settings__bank-label">Phone</label>
-                      <input
-                        type="text"
-                        value={companyPhone}
-                        onChange={e => setCompanyPhone(e.target.value)}
-                        className="pdf-settings__input"
-                      />
-                    </div>
-                    <div className="pdf-settings__bank-field">
-                      <label className="pdf-settings__bank-label">PAN No</label>
-                      <input
-                        type="text"
-                        value={companyPAN}
-                        onChange={e => setCompanyPAN(e.target.value)}
-                        className="pdf-settings__input"
-                      />
-                    </div>
-                    <div className="pdf-settings__bank-field">
-                      <label className="pdf-settings__bank-label">GST No</label>
-                      <input
-                        type="text"
-                        value={companyGST}
-                        onChange={e => setCompanyGST(e.target.value)}
-                        className="pdf-settings__input"
-                      />
-                    </div>
-                  </div>
-
-                  {/* QR Code Settings */}
-                  <p className="pdf-settings__subtitle" style={{ marginTop: '1.25rem' }}>QR Code Settings</p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: '#f1f5f9' }}>
-                      <input
-                        type="checkbox"
-                        checked={showQRCode}
-                        onChange={e => setShowQRCode(e.target.checked)}
-                        style={{ width: '16px', height: '16px', accentColor: '#3b82f6', cursor: 'pointer' }}
-                      />
-                      Include QR Code (Scan to Pay) in PDF
-                    </label>
-
-                    {showQRCode && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.25rem' }}>
-                        <label
-                          style={{
-                            background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
-                            color: '#fff',
-                            padding: '6px 14px',
-                            borderRadius: '6px',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                          }}
-                        >
-                          📷 {customQRImage ? 'Change QR Image' : 'Upload Custom QR Image'}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            style={{ display: 'none' }}
-                            onChange={e => {
-                              const file = e.target.files?.[0];
-                              if (file) {
-                                const reader = new FileReader();
-                                reader.onloadend = () => {
-                                  const res = reader.result as string;
-                                  setCustomQRImage(res);
-                                  if (isClient) localStorage.setItem('customQRImage', res);
-                                };
-                                reader.readAsDataURL(file);
-                              }
-                            }}
-                          />
-                        </label>
-
-                        {customQRImage && (
-                          <>
-                            <img
-                              src={customQRImage}
-                              alt="Custom QR Preview"
-                              style={{ width: '36px', height: '36px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)', objectFit: 'cover' }}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCustomQRImage(null);
-                                localStorage.removeItem('customQRImage');
-                              }}
-                              style={{
-                                background: 'transparent',
-                                border: '1px solid rgba(239, 68, 68, 0.4)',
-                                color: '#f87171',
-                                padding: '4px 10px',
-                                borderRadius: '6px',
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              Reset Default
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* GST Amount & Total After GST Option */}
-                  <p className="pdf-settings__subtitle" style={{ marginTop: '1.25rem' }}>GST Breakdown in PDF</p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => setShowGstInPdf(prev => !prev)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.625rem',
-                            padding: '8px 18px',
-                            borderRadius: '8px',
-                            fontSize: '0.85rem',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            transition: 'all 0.2s ease',
-                            border: showGstInPdf ? '1px solid rgba(16, 185, 129, 0.5)' : '1px solid rgba(239, 68, 68, 0.4)',
-                            background: showGstInPdf
-                              ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(5, 150, 105, 0.15))'
-                              : 'linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(185, 28, 28, 0.1))',
-                            color: showGstInPdf ? '#34d399' : '#f87171',
-                            boxShadow: showGstInPdf ? '0 2px 10px rgba(16, 185, 129, 0.2)' : 'none',
-                          }}
-                        >
-                          <span style={{
-                            width: '10px',
-                            height: '10px',
-                            borderRadius: '50%',
-                            backgroundColor: showGstInPdf ? '#10b981' : '#ef4444',
-                            boxShadow: showGstInPdf ? '0 0 8px #10b981' : '0 0 8px #ef4444',
-                          }} />
-                          GST Amount & Total After GST: {showGstInPdf ? 'ON' : 'OFF'}
-                        </button>
-                        <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                          {showGstInPdf
-                            ? '18% GST Amount & Total After GST will be included in PDF'
-                            : '18% GST Amount & Total After GST will be hidden in PDF'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
 
                 <div className="preview-wrapper">
                   {calculationSide === 'miller' ? (

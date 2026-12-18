@@ -175,7 +175,6 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
           ambiguousCount: 0,
           modifiedDiffs: [],
           affectedBillRefs: [],
-          snapshotRows: taggedRows,
         },
       ],
     };

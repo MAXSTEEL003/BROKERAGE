@@ -130,7 +130,7 @@ export const subscribeToBillingCycles = (
       onData(list);
     },
     (error) => {
-      console.error('Firestore Billing Cycles Subscription Error:', error);
+      console.warn('Firestore Billing Cycles Subscription Error:', error?.message || error);
       if (onError) onError(error);
     }
   );
@@ -180,7 +180,7 @@ export const subscribeToCycleTransactions = (
       onData(rows);
     },
     (error) => {
-      console.error(`Firestore Transactions Subscription Error (${cycleId}):`, error);
+      console.warn(`Firestore Transactions Subscription Error (${cycleId}):`, error?.message || error);
       if (onError) onError(error);
     }
   );
@@ -295,7 +295,7 @@ export const subscribeToCycleCollectionEntries = (
       onData(result);
     },
     (error) => {
-      console.error(`Firestore Collection Subscription Error (${cycleId}):`, error);
+      console.warn(`Firestore Collection Subscription Error (${cycleId}):`, error?.message || error);
       if (onError) onError(error);
     }
   );
@@ -422,7 +422,7 @@ export const subscribeToCycleGeneratedBills = (
       onData(map);
     },
     (error) => {
-      console.error(`Firestore Generated Bills Subscription Error (${cycleId}):`, error);
+      console.warn(`Firestore Generated Bills Subscription Error (${cycleId}):`, error?.message || error);
       if (onError) onError(error);
     }
   );
@@ -494,7 +494,7 @@ export const loadBuyerDetailFromFirestore = async (
       },
     };
   } catch (err) {
-    console.error(`Failed to load buyer detail for ${buyerId}:`, err);
+    console.warn(`Failed to load buyer detail for ${buyerId}:`, (err as any)?.message || err);
     return null;
   }
 };
