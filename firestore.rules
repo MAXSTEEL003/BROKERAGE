@@ -2,10 +2,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Authorized Firebase Authentication UIDs (replace with your verified admin UID(s))
+    // Authorized Firebase Authentication UIDs
     function isAuthorizedAdmin() {
       return request.auth != null
-        && request.auth.uid in ['REPLACE_WITH_ADMIN_UID'];
+        && request.auth.uid in ['Ai0vWztAUTQch3EuqupOSpLCKOP2'];
     }
 
     // Legacy Collection Status & Due List entries (preserved read-only)
