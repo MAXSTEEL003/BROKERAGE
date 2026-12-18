@@ -476,7 +476,7 @@ input[type="number"] {
   align-items: center;
   gap: 4px;
   padding: 4px;
-  border-radius: 10px;
+  border-radius: 9999px;
   background: rgba(15, 23, 42, 0.72);
   border: 1px solid var(--glass-border);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -486,27 +486,41 @@ input[type="number"] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
-  border-radius: 7px;
+  padding: 6px 14px;
+  border-radius: 9999px;
   border: 1px solid transparent;
   background: transparent;
   color: #94a3b8;
   font-weight: 600;
   font-size: 12.5px;
   cursor: pointer;
-  transition: background-color 200ms var(--motion-standard), color 200ms var(--motion-standard), border-color 200ms var(--motion-standard);
+  transition: background-color 200ms var(--motion-standard), color 200ms var(--motion-standard), border-color 200ms var(--motion-standard), box-shadow 200ms var(--motion-standard);
 }
 
 .liquid-segmented-btn:hover:not(:disabled) {
   color: #f1f5f9;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .liquid-segmented-btn.active {
   color: #ffffff;
-  background: linear-gradient(180deg, rgba(10, 132, 255, 0.32) 0%, rgba(0, 88, 214, 0.28) 100%);
-  border-color: rgba(96, 165, 250, 0.45);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 8px rgba(10, 132, 255, 0.22);
+  background: linear-gradient(180deg, rgba(10, 132, 255, 0.92) 0%, rgba(0, 102, 238, 0.92) 100%);
+  border-color: rgba(147, 197, 253, 0.45);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 12px rgba(10, 132, 255, 0.38);
+}
+
+.liquid-segmented-btn.active-amber {
+  color: #ffffff;
+  background: linear-gradient(180deg, rgba(255, 159, 10, 0.92) 0%, rgba(217, 119, 6, 0.92) 100%);
+  border-color: rgba(253, 224, 71, 0.42);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 12px rgba(245, 158, 11, 0.36);
+}
+
+.liquid-segmented-btn.active-green {
+  color: #ffffff;
+  background: linear-gradient(180deg, rgba(48, 209, 88, 0.9) 0%, rgba(5, 150, 105, 0.92) 100%);
+  border-color: rgba(134, 239, 172, 0.42);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 12px rgba(16, 185, 129, 0.36);
 }
 
 /* Dropzone */

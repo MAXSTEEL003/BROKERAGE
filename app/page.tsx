@@ -1192,7 +1192,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => setActiveViewTab('collection')}
-                className={`liquid-segmented-btn${activeViewTab === 'collection' ? ' active' : ''}`}
+                className={`liquid-segmented-btn${activeViewTab === 'collection' ? ' active-green' : ''}`}
               >
                 📋 Collection Status
               </button>
@@ -1440,10 +1440,10 @@ export default function Home() {
                     <button
                       type="button"
                       onClick={() => setCalculationSide('miller')}
-                      className={`liquid-segmented-btn${calculationSide === 'miller' ? ' active' : ''}`}
+                      className={`liquid-segmented-btn${calculationSide === 'miller' ? ' active-amber' : ''}`}
                       style={{ justifyContent: 'center' }}
                     >
-                      Miller Side
+                      🏭 Miller Side
                     </button>
                     <button
                       type="button"
@@ -1451,7 +1451,7 @@ export default function Home() {
                       className={`liquid-segmented-btn${calculationSide === 'buyer' ? ' active' : ''}`}
                       style={{ justifyContent: 'center' }}
                     >
-                      Buyer Side
+                      🛒 Buyer Side
                     </button>
                   </div>
                 </section>
