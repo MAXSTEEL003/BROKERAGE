@@ -61,21 +61,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
     <div
       style={{
         minHeight: '100vh',
-        background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+        backgroundColor: '#060911',
+        backgroundImage:
+          'radial-gradient(860px 500px at 18% 12%, rgba(10, 132, 255, 0.16), transparent 62%), radial-gradient(760px 460px at 85% 88%, rgba(99, 102, 241, 0.11), transparent 60%)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '1.5rem',
-        fontFamily: "'Inter', 'Segoe UI', sans-serif",
+        fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
       }}
     >
       <div
         className="liquid-glass-panel liquid-enter"
         style={{
           width: '100%',
-          maxWidth: '400px',
-          borderRadius: '16px',
-          padding: '2rem',
+          maxWidth: '420px',
+          borderRadius: '22px',
+          padding: '2.25rem 2.1rem',
           color: '#f8fafc',
         }}
       >

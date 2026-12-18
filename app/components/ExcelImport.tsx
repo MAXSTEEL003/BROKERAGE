@@ -14,6 +14,7 @@ import {
   analyzeWorkbookForCycle,
   filterSheetRowsByDateSelection,
 } from '../lib/excelReupload';
+import { saveSnapshotToIdb } from '../lib/indexedDbCache';
 
 export interface ExcelImportResult {
   rows: any[];
@@ -145,11 +146,8 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
     const datasetId = `ds_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const taggedRows = filteredPreview.deduplicatedRows.map((r) => ({ ...r, __datasetId: datasetId }));
 
-    let hasSnapshot = false;
-    try {
-      localStorage.setItem(`brokerage_v2_snapshot_${datasetId}_v1`, JSON.stringify(taggedRows));
-      hasSnapshot = true;
-    } catch {}
+    saveSnapshotToIdb(`brokerage_v2_snapshot_${datasetId}_v1`, taggedRows).catch(() => {});
+    const hasSnapshot = true;
 
     const batchMeta: ImportBatchMeta = {
       id: `batch_${Date.now()}`,
@@ -200,14 +198,14 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
   };
 
   return (
-    <div className="excel-import">
-      <label className="file-input-wrapper">
+    <div className="excel-import liquid-dropzone" style={{ borderRadius: '12px', padding: '1rem', textAlign: 'center' }}>
+      <label className="file-input-wrapper" style={{ display: 'inline-block' }}>
         <button
           type="button"
-          className="file-input-button btn btn-primary"
+          className="liquid-btn-primary"
           onClick={() => fileInputRef.current?.click()}
         >
-          <span>Import Excel ({activeCycle.shortLabel})</span>
+          <span>📂 Import Excel ({activeCycle.shortLabel})</span>
         </button>
         <input
           ref={fileInputRef}
@@ -225,14 +223,14 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
 
       {pendingUpload && filteredPreview && (
         <div
+          className="liquid-glass-panel liquid-enter"
           style={{
             marginTop: '0.85rem',
             padding: '0.95rem 1.05rem',
-            background: 'rgba(15, 23, 42, 0.94)',
-            border: '1px solid rgba(59, 130, 246, 0.45)',
-            borderRadius: '8px',
+            borderRadius: '12px',
             color: '#f8fafc',
             fontSize: '12.5px',
+            textAlign: 'left',
             display: 'flex',
             flexDirection: 'column',
             gap: '0.75rem',
@@ -466,7 +464,7 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
                 setPendingUpload(null);
                 setError('');
               }}
-              style={{ padding: '6px 14px', borderRadius: '6px', background: '#334155', color: '#f8fafc', border: 'none', cursor: 'pointer' }}
+              className="liquid-btn-secondary liquid-btn-compact"
             >
               Cancel
             </button>
@@ -474,15 +472,7 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
               type="button"
               disabled={pendingUpload.selectedSheets.length === 0 || (filteredPreview.deduplicatedRows.length === 0 && importMode === 'append')}
               onClick={handleConfirmImport}
-              style={{
-                padding: '6px 14px',
-                borderRadius: '6px',
-                background: importMode === 'replace' ? '#dc2626' : '#10b981',
-                color: '#fff',
-                border: 'none',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
+              className={importMode === 'replace' ? 'liquid-btn-danger liquid-btn-compact' : 'liquid-btn-primary liquid-btn-compact'}
             >
               Import {filteredPreview.deduplicatedRows.length} Valid Rows
             </button>

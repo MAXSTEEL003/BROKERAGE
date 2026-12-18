@@ -121,6 +121,7 @@ export default function Home() {
   const [showQRCode, setShowQRCode] = useState(false);
   const [customQRImage, setCustomQRImage] = useState<string | null>(null);
   const [showGstInPdf, setShowGstInPdf] = useState(true);
+  const [showCompanySettings, setShowCompanySettings] = useState(false);
 
   // Date range filter — driven by FilterControls month/year selects and active cycle bounds
   const [fromDate, setFromDate] = useState<Date | null>(() => getCycleDateBounds(DEFAULT_BILLING_CYCLES[0]).from);
@@ -1028,13 +1029,12 @@ export default function Home() {
 
   if (isClient && !authReady) {
     return (
-      <main className="container">
-        <header className="header">
-          <h1>TEJAS CANVASSING</h1>
-          <p>Brokerage Commission Calculator</p>
-        </header>
-        <div>Checking authentication...</div>
-      </main>
+      <div className="workspace-shell">
+        <div className="glass-section-card" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '3rem' }}>
+          <h1 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800, letterSpacing: '0.05em' }}>TEJAS CANVASSING</h1>
+          <p style={{ color: '#94a3b8', marginTop: '0.5rem' }}>Checking authentication...</p>
+        </div>
+      </div>
     );
   }
 
@@ -1043,34 +1043,101 @@ export default function Home() {
   }
 
   return (
-    <main className="container">
-      <header className="header" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
-        <div>
-          <h1>TEJAS CANVASSING</h1>
-          <p>Brokerage Commission Calculator</p>
+    <div className="workspace-shell">
+      {/* Floating Navigation Sidebar */}
+      <aside className="workspace-sidebar liquid-enter">
+        <div className="workspace-brand">
+          <h1 className="workspace-brand-title">TEJAS CANVASSING</h1>
+          <p className="workspace-brand-sub">Brokerage Workspace</p>
         </div>
-        {isClient && authUser && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '12px', color: '#cbd5e1' }}>
-            <span>Signed in: <strong>{authUser.email}</strong></span>
+
+        <nav className="workspace-nav" aria-label="Primary Workspace Navigation">
+          <button
+            type="button"
+            onClick={() => setActiveViewTab('calculator')}
+            className={`workspace-nav-btn${activeViewTab === 'calculator' ? ' active' : ''}`}
+          >
+            <span>📊</span>
+            <span>Calculator &amp; Brokerage</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveViewTab('collection')}
+            className={`workspace-nav-btn${activeViewTab === 'collection' ? ' active' : ''}`}
+          >
+            <span>📋</span>
+            <span>Collection Status &amp; Due List</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveViewTab('calculator');
+              setShowCompanySettings((prev) => !prev);
+            }}
+            className={`workspace-nav-btn${activeViewTab === 'calculator' && showCompanySettings ? ' active' : ''}`}
+          >
+            <span>⚙️</span>
+            <span>Company &amp; PDF Settings</span>
+          </button>
+        </nav>
+
+        <div className="workspace-sidebar-footer">
+          {isClient && (
+            <div style={{ fontSize: '11.5px', color: '#94a3b8', lineHeight: 1.4 }}>
+              <div style={{ color: '#64748b', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Active Cycle
+              </div>
+              <div style={{ color: '#e2e8f0', fontWeight: 700, marginTop: '2px' }}>{activeCycle.name}</div>
+              <div style={{ color: '#34d399', fontSize: '11px' }}>{excelData.length} transactions</div>
+            </div>
+          )}
+
+          {isClient && authUser && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
+              <div style={{ fontSize: '11px', color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {authUser.email}
+              </div>
+              <button
+                type="button"
+                onClick={() => signOutAdmin()}
+                className="liquid-btn-danger liquid-btn-compact"
+                style={{ width: '100%' }}
+              >
+                Sign Out
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Workspace Area */}
+      <main className="workspace-main">
+        <div className="workspace-topbar liquid-enter">
+          <div>
+            <div style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
+              {activeViewTab === 'collection' ? 'Collection Status & Brokerage Due List' : 'Brokerage Calculator & Bill Generation'}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#94a3b8' }}>
+              {activeCycle.periodLabel} · {calculationSide === 'buyer' ? 'Buyer Side' : 'Miller Side'}
+            </div>
+          </div>
+          <div className="liquid-segmented-track">
             <button
               type="button"
-              onClick={() => signOutAdmin()}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '6px',
-                background: 'rgba(239, 68, 68, 0.18)',
-                color: '#fca5a5',
-                border: '1px solid rgba(248, 113, 113, 0.4)',
-                fontWeight: 700,
-                fontSize: '12px',
-                cursor: 'pointer',
-              }}
+              onClick={() => setActiveViewTab('calculator')}
+              className={`liquid-segmented-btn${activeViewTab === 'calculator' ? ' active' : ''}`}
             >
-              Sign Out
+              📊 Calculator
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveViewTab('collection')}
+              className={`liquid-segmented-btn${activeViewTab === 'collection' ? ' active' : ''}`}
+            >
+              📋 Collection Status
             </button>
           </div>
-        )}
-      </header>
+        </div>
 
       {isClient ? (
         <>
@@ -1098,44 +1165,6 @@ export default function Home() {
             />
           )}
 
-          {/* Main Navigation Tabs */}
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '1.25rem', borderBottom: '2px solid rgba(255,255,255,0.1)', paddingBottom: '2px' }}>
-            <button
-              onClick={() => setActiveViewTab('calculator')}
-              style={{
-                padding: '10px 22px',
-                borderRadius: '8px 8px 0 0',
-                border: 'none',
-                fontSize: '14px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                background: activeViewTab === 'calculator' ? 'linear-gradient(135deg, #3b82f6, #2563eb)' : 'rgba(30,41,59,0.6)',
-                color: activeViewTab === 'calculator' ? '#ffffff' : '#94a3b8',
-                boxShadow: activeViewTab === 'calculator' ? '0 4px 12px rgba(59,130,246,0.3)' : 'none',
-                transition: 'all 0.2s',
-              }}
-            >
-              📊 Calculator & Previews
-            </button>
-            <button
-              onClick={() => setActiveViewTab('collection')}
-              style={{
-                padding: '10px 22px',
-                borderRadius: '8px 8px 0 0',
-                border: 'none',
-                fontSize: '14px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                background: activeViewTab === 'collection' ? 'linear-gradient(135deg, #d97706, #b45309)' : 'rgba(30,41,59,0.6)',
-                color: activeViewTab === 'collection' ? '#ffffff' : '#94a3b8',
-                boxShadow: activeViewTab === 'collection' ? '0 4px 12px rgba(217,119,6,0.3)' : 'none',
-                transition: 'all 0.2s',
-              }}
-            >
-              📋 Collection Status & Due List
-            </button>
-          </div>
-
           {activeViewTab === 'collection' ? (
             <CollectionStatus
               data={excelData}
@@ -1154,24 +1183,63 @@ export default function Home() {
               allTransactions={allCyclesTransactions}
             />
           ) : (
-            <div className="card">
-              <h2>Import Your Data</h2>
-              <ExcelImport
-                activeCycle={activeCycle}
-                existingTransactions={excelData}
-                onDataImport={handleDataImport}
-                onMappingExtracted={setBuyerShopLocMap}
-              />
-              {loading && <div className="loading">Importing data, please wait...</div>}
-              <div className="toggle-buttons">
-                <button onClick={() => setCalculationSide('miller')} className={calculationSide === 'miller' ? 'active' : ''}>Miller Side</button>
-                <button onClick={() => setCalculationSide('buyer')} className={calculationSide === 'buyer' ? 'active' : ''}>Buyer Side</button>
-              </div>
+            <div className="calculator-split-layout liquid-enter">
+              {/* Left Control Rail */}
+              <div className="calculator-rail">
+                <section className="glass-section-card">
+                  <div className="glass-section-title">
+                    <span>Excel Data Source</span>
+                    <span style={{ fontSize: '11px', color: '#34d399', textTransform: 'none' }}>
+                      {excelData.length} rows
+                    </span>
+                  </div>
+                  <ExcelImport
+                    activeCycle={activeCycle}
+                    existingTransactions={excelData}
+                    onDataImport={handleDataImport}
+                    onMappingExtracted={setBuyerShopLocMap}
+                  />
+                  {loading && <div className="loading">Importing data, please wait...</div>}
+                  {error && <div className="error-alert">{error}</div>}
+                </section>
 
-              {error && <div className="error-alert">{error}</div>}
+                <section className="glass-section-card">
+                  <div className="glass-section-title">
+                    <span>Calculation Side</span>
+                  </div>
+                  <div className="toggle-buttons" style={{ width: '100%', justifyContent: 'stretch' }}>
+                    <button
+                      onClick={() => setCalculationSide('miller')}
+                      className={calculationSide === 'miller' ? 'active' : ''}
+                      style={{ flex: 1 }}
+                    >
+                      Miller Side
+                    </button>
+                    <button
+                      onClick={() => setCalculationSide('buyer')}
+                      className={calculationSide === 'buyer' ? 'active' : ''}
+                      style={{ flex: 1 }}
+                    >
+                      Buyer Side
+                    </button>
+                  </div>
+                </section>
 
-              {/* ── PDF Settings (company name + bank details) — always loaded independently of Excel data ── */}
-              <div className="pdf-settings">
+                {/* Collapsible Company & PDF Settings */}
+                <section className="glass-section-card">
+                  <div className="glass-section-title" style={{ marginBottom: showCompanySettings ? '0.85rem' : 0 }}>
+                    <span>Company &amp; PDF Settings</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowCompanySettings((p) => !p)}
+                      className="liquid-btn-secondary liquid-btn-compact"
+                    >
+                      {showCompanySettings ? 'Hide' : 'Configure'}
+                    </button>
+                  </div>
+
+                  {showCompanySettings && (
+                    <div className="pdf-settings" style={{ marginTop: 0, paddingTop: 0, borderTop: 'none' }}>
                 <p className="pdf-settings__title">PDF Settings</p>
 
                 {/* Company name */}
@@ -1359,8 +1427,22 @@ export default function Home() {
                   </div>
                 </div>
               </div>
+                  )}
+                </section>
+              </div>
 
-              {excelData.length > 0 && (
+              {/* Right Main Calculator & Preview Stage */}
+              <div className="calculator-stage">
+              {excelData.length === 0 ? (
+                <div className="glass-section-card" style={{ textAlign: 'center', padding: '2.5rem 1.5rem' }}>
+                  <div style={{ fontSize: '15px', fontWeight: 700, color: '#e2e8f0' }}>
+                    No transactions loaded in {activeCycle.name}
+                  </div>
+                  <div style={{ fontSize: '12.5px', color: '#94a3b8', marginTop: '6px' }}>
+                    Upload an Excel workbook on the left or switch billing cycles above to view calculations and generate PDFs.
+                  </div>
+                </div>
+              ) : (
                 <>
                   <FilterControls
                     millers={millers}
@@ -1510,13 +1592,15 @@ export default function Home() {
                   </div>
                 </>
               )}
+              </div>
             </div>
           )}
         </>
       ) : (
         <div>Loading...</div>
       )}
-    </main>
+      </main>
+    </div>
   );
 }
 
