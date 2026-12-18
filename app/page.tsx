@@ -1207,18 +1207,20 @@ export default function Home() {
                   <div className="glass-section-title">
                     <span>Calculation Side</span>
                   </div>
-                  <div className="toggle-buttons" style={{ width: '100%', justifyContent: 'stretch' }}>
+                  <div className="liquid-segmented-track" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
                     <button
+                      type="button"
                       onClick={() => setCalculationSide('miller')}
-                      className={calculationSide === 'miller' ? 'active' : ''}
-                      style={{ flex: 1 }}
+                      className={`liquid-segmented-btn${calculationSide === 'miller' ? ' active' : ''}`}
+                      style={{ justifyContent: 'center' }}
                     >
                       Miller Side
                     </button>
                     <button
+                      type="button"
                       onClick={() => setCalculationSide('buyer')}
-                      className={calculationSide === 'buyer' ? 'active' : ''}
-                      style={{ flex: 1 }}
+                      className={`liquid-segmented-btn${calculationSide === 'buyer' ? ' active' : ''}`}
+                      style={{ justifyContent: 'center' }}
                     >
                       Buyer Side
                     </button>

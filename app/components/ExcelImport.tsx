@@ -198,11 +198,12 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
   };
 
   return (
-    <div className="excel-import liquid-dropzone" style={{ borderRadius: '12px', padding: '1rem', textAlign: 'center' }}>
+    <div className="excel-import liquid-dropzone" style={{ borderRadius: '12px', padding: '0.75rem', textAlign: 'center' }}>
       <label className="file-input-wrapper" style={{ display: 'inline-block' }}>
         <button
           type="button"
-          className="liquid-btn-primary"
+          className="liquid-btn-primary liquid-btn-compact"
+          style={{ borderRadius: '9999px', padding: '7px 16px', fontSize: '12.5px' }}
           onClick={() => fileInputRef.current?.click()}
         >
           <span>📂 Import Excel ({activeCycle.shortLabel})</span>
