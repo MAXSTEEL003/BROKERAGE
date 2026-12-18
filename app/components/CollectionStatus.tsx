@@ -1338,20 +1338,20 @@ export const CollectionStatus: React.FC<Props> = ({
         {/* ⚡ OPTIMIZED COMPACT FILTERS GRID */}
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '0.85rem',
-          background: 'rgba(15, 23, 42, 0.65)',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
+          gap: '0.75rem',
+          background: 'rgba(15, 23, 42, 0.55)',
           padding: '0.85rem',
-          borderRadius: '10px',
+          borderRadius: '12px',
           border: '1px solid rgba(255, 255, 255, 0.08)'
         }}>
-          {/* Month Tick-Box Multi-Select */}
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
-              <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#38bdf8' }}>
-                📅 Months ({isAllMonths ? 'All' : `${selectedMonths.length}`}):
-              </label>
-              <div style={{ display: 'flex', gap: '4px' }}>
+          {/* Month Tick-Box Multi-Select — Full-Width Top Strip + Reset Bill Nos */}
+          <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.65rem' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', flex: 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#38bdf8' }}>
+                  📅 Months ({isAllMonths ? 'All' : `${selectedMonths.length}`}):
+                </label>
                 <button
                   type="button"
                   onClick={() => setSelectedMonths(['all'])}
@@ -1368,18 +1368,17 @@ export const CollectionStatus: React.FC<Props> = ({
                   Clear
                 </button>
               </div>
-            </div>
 
-            <div style={{
-              background: '#0f172a',
-              borderRadius: '8px',
-              padding: '6px 10px',
-              border: '1px solid rgba(56, 189, 248, 0.3)',
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: '8px 12px',
-              alignItems: 'center'
-            }}>
+              <div style={{
+                background: 'rgba(15, 23, 42, 0.85)',
+                borderRadius: '10px',
+                padding: '5px 10px',
+                border: '1px solid rgba(56, 189, 248, 0.25)',
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '6px 12px',
+                alignItems: 'center'
+              }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', cursor: 'pointer', color: '#f1f5f9', fontWeight: 700 }}>
                 <input
                   type="checkbox"
@@ -1410,7 +1409,22 @@ export const CollectionStatus: React.FC<Props> = ({
                   {m}
                 </label>
               ))}
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCustomBillNosMap({});
+                if (typeof window !== 'undefined') {
+                  localStorage.removeItem('collection_customBillNosMap');
+                }
+              }}
+              className="liquid-btn-secondary liquid-btn-compact"
+              title="Reset all Bill Nos back to sequential 1, 2, 3..."
+            >
+              🔄 Reset Bill Nos to Sl No
+            </button>
           </div>
 
           {/* GST View Switcher */}
@@ -1555,42 +1569,14 @@ export const CollectionStatus: React.FC<Props> = ({
               style={{
                 width: '100%',
                 padding: '7px 10px',
-                borderRadius: '8px',
-                border: '1px solid rgba(255,255,255,0.15)',
-                background: '#0f172a',
+                borderRadius: '10px',
+                border: '1px solid rgba(255,255,255,0.16)',
+                background: 'rgba(255,255,255,0.065)',
                 color: '#f8fafc',
                 fontSize: '12.5px',
                 outline: 'none',
               }}
             />
-          </div>
-
-          {/* Reset Bill Nos Button */}
-          <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-            <button
-              type="button"
-              onClick={() => {
-                setCustomBillNosMap({});
-                if (typeof window !== 'undefined') {
-                  localStorage.removeItem('collection_customBillNosMap');
-                }
-              }}
-              style={{
-                width: '100%',
-                padding: '7px 10px',
-                borderRadius: '8px',
-                border: '1px solid rgba(59, 130, 246, 0.4)',
-                background: 'rgba(59, 130, 246, 0.15)',
-                color: '#60a5fa',
-                fontSize: '11.5px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                transition: 'all 0.2s'
-              }}
-              title="Reset all Bill Nos back to sequential 1, 2, 3..."
-            >
-              🔄 Reset Bill Nos to Sl No
-            </button>
           </div>
         </div>
       </div>
