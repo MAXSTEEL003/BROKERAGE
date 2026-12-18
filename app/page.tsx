@@ -1429,6 +1429,65 @@ export default function Home() {
               </div>
                   )}
                 </section>
+
+                {/* Executive KPI Stats moved under Company & PDF Settings */}
+                {excelData.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                    <div
+                      className="liquid-glass-panel liquid-card"
+                      style={{
+                        border: '1px solid rgba(56, 189, 248, 0.28)',
+                        borderRadius: '14px',
+                        padding: '0.9rem 1.1rem',
+                        position: 'relative',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '2.5px', background: 'linear-gradient(90deg, #38bdf8, #3b82f6)' }} />
+                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>📦 Total Quantity</span>
+                      <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#f8fafc', marginTop: '4px' }}>
+                        {totalQuantity.toFixed(2)} <span style={{ fontSize: '12px', fontWeight: 600, color: '#94a3b8' }}>qtl</span>
+                      </div>
+                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
+                    </div>
+
+                    <div
+                      className="liquid-glass-panel liquid-card"
+                      style={{
+                        border: '1px solid rgba(16, 185, 129, 0.28)',
+                        borderRadius: '14px',
+                        padding: '0.9rem 1.1rem',
+                        position: 'relative',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '2.5px', background: 'linear-gradient(90deg, #10b981, #059669)' }} />
+                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 Total Net Amount</span>
+                      <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#34d399', marginTop: '4px' }}>
+                        ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </div>
+                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
+                    </div>
+
+                    <div
+                      className="liquid-glass-panel liquid-card"
+                      style={{
+                        border: '1px solid rgba(251, 191, 36, 0.28)',
+                        borderRadius: '14px',
+                        padding: '0.9rem 1.1rem',
+                        position: 'relative',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '2.5px', background: 'linear-gradient(90deg, #fbbf24, #d97706)' }} />
+                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💵 Total Commission</span>
+                      <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fbbf24', marginTop: '4px' }}>
+                        ₹{totalCommission.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </div>
+                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Right Main Calculator & Preview Stage */}
@@ -1470,60 +1529,6 @@ export default function Home() {
                     onDateRangeChange={handleDateRangeChange}
                     activeCycle={activeCycle}
                   />
-
-                  {/* ⚡ ENHANCED EXECUTIVE KPI STATS DASHBOARD CARDS */}
-                  <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-                    gap: '1rem',
-                    margin: '1.25rem 0',
-                    fontFamily: "'Inter', 'Segoe UI', sans-serif"
-                  }}>
-                    <div style={{
-                      background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95))',
-                      border: '1px solid rgba(56, 189, 248, 0.3)',
-                      borderRadius: '12px',
-                      padding: '1rem 1.15rem',
-                      boxShadow: '0 4px 20px rgba(0,0,0,0.25)',
-                      position: 'relative',
-                      overflow: 'hidden'
-                    }}>
-                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #38bdf8, #3b82f6)' }} />
-                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>📦 Total Quantity</span>
-                      <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#f8fafc', marginTop: '4px' }}>{totalQuantity.toFixed(2)} <span style={{ fontSize: '12px', fontWeight: 600, color: '#94a3b8' }}>qtl</span></div>
-                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
-                    </div>
-
-                    <div style={{
-                      background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95))',
-                      border: '1px solid rgba(16, 185, 129, 0.3)',
-                      borderRadius: '12px',
-                      padding: '1rem 1.15rem',
-                      boxShadow: '0 4px 20px rgba(0,0,0,0.25)',
-                      position: 'relative',
-                      overflow: 'hidden'
-                    }}>
-                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #10b981, #059669)' }} />
-                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 Total Net Amount</span>
-                      <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#34d399', marginTop: '4px' }}>₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
-                    </div>
-
-                    <div style={{
-                      background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95))',
-                      border: '1px solid rgba(251, 191, 36, 0.3)',
-                      borderRadius: '12px',
-                      padding: '1rem 1.15rem',
-                      boxShadow: '0 4px 20px rgba(0,0,0,0.25)',
-                      position: 'relative',
-                      overflow: 'hidden'
-                    }}>
-                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #fbbf24, #d97706)' }} />
-                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💵 Total Commission</span>
-                      <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#fbbf24', marginTop: '4px' }}>₹{totalCommission.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
-                    </div>
-                  </div>
 
                   <div className="preview-wrapper">
                     {calculationSide === 'miller' ? (
