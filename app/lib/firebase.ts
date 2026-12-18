@@ -144,6 +144,64 @@ export interface CycleBuyerEntryDoc {
 const LEGACY_COLLECTION_DOC_NAME = 'collection_master_entries';
 const BATCH_CHUNK_SIZE = 400;
 
+const RESERVED_FIRESTORE_KEY_RE = /^__.*__$/;
+
+const INTERNAL_TX_KEY_MAP: Record<string, string> = {
+  __BUYER_NORM__: '_buyerNorm',
+  __txFingerprint: '_txFingerprint',
+  __datasetId: '_datasetId',
+  __sheetName: '_sheetName',
+  __rowIndex: '_rowIndex',
+  __missingInLatestReupload: '_missingInLatestReupload',
+};
+
+/**
+ * Recursively sanitize any plain object/array so no undefined values or
+ * Firestore-reserved `__.*__` field names exist anywhere in the payload.
+ */
+export function sanitizeFirestorePayload<T>(value: T): T {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeFirestorePayload(item)) as unknown as T;
+  }
+  if (value instanceof Date || typeof value !== 'object') {
+    return value;
+  }
+  // Preserve Firestore FieldValue sentinels (e.g. serverTimestamp())
+  if (Object.getPrototypeOf(value) !== Object.prototype) {
+    return value;
+  }
+
+  const out: Record<string, any> = {};
+  Object.keys(value as Record<string, any>).forEach((key) => {
+    const val = (value as Record<string, any>)[key];
+    if (val === undefined || key === '__txDocId') return;
+
+    let safeKey = INTERNAL_TX_KEY_MAP[key] || key;
+    if (RESERVED_FIRESTORE_KEY_RE.test(safeKey)) {
+      safeKey = `_${safeKey.replace(/^_+|_+$/g, '') || 'field'}`;
+    }
+    out[safeKey] = sanitizeFirestorePayload(val);
+  });
+  return out as T;
+}
+
+/**
+ * Serialize a transaction row into a Firestore-safe document payload.
+ */
+export function serializeTransactionForFirestore(
+  row: Record<string, any>,
+  cycleId: string,
+  rowIndex: number,
+  fingerprint: string
+): Record<string, any> {
+  const sanitized = sanitizeFirestorePayload(row) as Record<string, any>;
+  sanitized._txFingerprint = sanitized._txFingerprint || fingerprint;
+  sanitized._rowIndex = typeof sanitized._rowIndex === 'number' ? sanitized._rowIndex : rowIndex;
+  sanitized.cycleId = cycleId;
+  return sanitized;
+}
+
 export function makeReceivedAmountMapKey(buyer: string, periodKey: string): string {
   return `${buyer}::${periodKey}`;
 }
@@ -206,10 +264,10 @@ export const saveBillingCycleToFirestore = async (cycle: BillingCycle): Promise<
     const docRef = doc(db, 'billing_cycles', cycle.id);
     await setDoc(
       docRef,
-      {
+      sanitizeFirestorePayload({
         ...cycle,
         updatedAt: new Date().toISOString(),
-      },
+      }),
       { merge: true }
     );
     return true;
@@ -235,7 +293,15 @@ export const subscribeToCycleTransactions = (
       const rows: Array<{ __rowIndex?: number; [key: string]: any }> = [];
       snapshot.forEach((d) => {
         const data = d.data();
-        rows.push({ ...data, __txDocId: d.id });
+        rows.push({
+          ...data,
+          __txDocId: d.id,
+          __txFingerprint: data._txFingerprint ?? data.__txFingerprint,
+          __datasetId: data._datasetId ?? data.__datasetId,
+          __sheetName: data._sheetName ?? data.__sheetName,
+          __rowIndex: data._rowIndex ?? data.__rowIndex,
+          __missingInLatestReupload: data._missingInLatestReupload ?? data.__missingInLatestReupload,
+        });
       });
       rows.sort((a, b) => (a.__rowIndex ?? 0) - (b.__rowIndex ?? 0));
       onData(rows);
@@ -281,17 +347,7 @@ export const saveCycleTransactionsToFirestore = async (
         fpCounts.set(fp, count + 1);
         const docId = row.__txDocId || buildTransactionDocId(fp, count);
         const docRef = doc(colRef, docId);
-
-        // Strip undefined values so Firestore setDoc never throws
-        const cleanRow: Record<string, any> = {};
-        Object.keys(row).forEach((k) => {
-          if (row[k] !== undefined && k !== '__txDocId') {
-            cleanRow[k] = row[k];
-          }
-        });
-        cleanRow.__txFingerprint = fp;
-        cleanRow.__rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : rowIndex;
-        cleanRow.cycleId = cycleId;
+        const cleanRow = serializeTransactionForFirestore(row, cycleId, rowIndex, fp);
 
         batch.set(docRef, cleanRow, { merge: true });
       });
@@ -499,7 +555,7 @@ export const saveCycleGeneratedBillToFirestore = async (
   if (!db || !cycleId) return false;
   try {
     const docRef = doc(db, 'billing_cycles', cycleId, 'generated_bills', bill.id);
-    await setDoc(docRef, bill, { merge: true });
+    await setDoc(docRef, sanitizeFirestorePayload(bill), { merge: true });
     return true;
   } catch (err) {
     console.error(`Failed to save generated bill ${bill.id} in cycle ${cycleId}:`, err);
@@ -591,7 +647,7 @@ export const createBuyerCycleAndBillAtomically = async (
     batch.set(cycleRef, { ...cycle, serverUpdatedAt: serverTimestamp() }, { merge: true });
 
     const billRef = doc(db, 'buyers', buyerId, 'bills', bill.id);
-    batch.set(billRef, { ...bill, serverCreatedAt: serverTimestamp() }, { merge: true });
+    batch.set(billRef, sanitizeFirestorePayload({ ...bill, serverCreatedAt: serverTimestamp() }), { merge: true });
 
     const ledgerRef = doc(db, 'buyers', buyerId, 'ledger', ledgerEntry.id);
     batch.set(ledgerRef, { ...ledgerEntry, serverTimestamp: serverTimestamp() }, { merge: true });
@@ -709,11 +765,11 @@ export const applyDatasetReuploadToFirestore = async (
       const cycleRef = doc(db, 'billing_cycles', cycleId);
       await setDoc(
         cycleRef,
-        {
+        sanitizeFirestorePayload({
           ...updatedCycle,
           updatedAt: new Date().toISOString(),
           serverUpdatedAt: serverTimestamp(),
-        },
+        }),
         { merge: true }
       );
       return true;
@@ -723,16 +779,11 @@ export const applyDatasetReuploadToFirestore = async (
       const batch = writeBatch(db);
       const chunk = rowsToUpsert.slice(i, i + BATCH_CHUNK_SIZE);
       chunk.forEach((row, offset) => {
+        const fp = row.__txFingerprint || computeTransactionFingerprint(row);
         const docId =
           row.__txDocId ||
-          buildTransactionDocId(row.__txFingerprint || computeTransactionFingerprint(row), i + offset);
-        const cleanRow: Record<string, any> = {};
-        Object.keys(row).forEach((k) => {
-          if (row[k] !== undefined && k !== '__txDocId') {
-            cleanRow[k] = row[k];
-          }
-        });
-        cleanRow.cycleId = cycleId;
+          buildTransactionDocId(fp, i + offset);
+        const cleanRow = serializeTransactionForFirestore(row, cycleId, i + offset, fp);
         cleanRow.serverUpdatedAt = serverTimestamp();
         batch.set(doc(colRef, docId), cleanRow, { merge: true });
       });
@@ -741,11 +792,11 @@ export const applyDatasetReuploadToFirestore = async (
       if (i + BATCH_CHUNK_SIZE >= rowsToUpsert.length) {
         batch.set(
           doc(db, 'billing_cycles', cycleId),
-          {
+          sanitizeFirestorePayload({
             ...updatedCycle,
             updatedAt: new Date().toISOString(),
             serverUpdatedAt: serverTimestamp(),
-          },
+          }),
           { merge: true }
         );
       }

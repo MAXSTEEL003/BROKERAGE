@@ -420,7 +420,7 @@ export default function Home() {
         return {
           ...row,
           'BUYER NAME': cleanedDisplay,
-          '__BUYER_NORM__': normalizeBuyer(cleanedDisplay),
+          '_buyerNorm': normalizeBuyer(cleanedDisplay),
         };
       });
 
