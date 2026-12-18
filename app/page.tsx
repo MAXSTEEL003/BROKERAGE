@@ -103,7 +103,8 @@ export default function Home() {
   const [buyerManuallyChosen, setBuyerManuallyChosen] = useState(false);
   // Company name — editable, persisted to localStorage
   const [companyName, setCompanyName] = useState('Thejas Canvasing');
-  const [activeViewTab, setActiveViewTab] = useState<'calculator' | 'collection' | 'settings'>('calculator');
+  const [activeViewTab, setActiveViewTab] = useState<'calculator' | 'collection'>('calculator');
+  const [showCompanySettings, setShowCompanySettings] = useState(false);
 
   // Bank details — editable, persisted to localStorage
   const [bankDetails, setBankDetails] = useState({
@@ -212,8 +213,15 @@ export default function Home() {
     const storedGstInPdf = localStorage.getItem('showGstInPdf');
     if (storedGstInPdf !== null) setShowGstInPdf(storedGstInPdf === 'true');
     const storedViewTab = localStorage.getItem('brokerage_v2_active_view_tab');
-    if (storedViewTab === 'calculator' || storedViewTab === 'collection' || storedViewTab === 'settings') {
+    if (storedViewTab === 'calculator' || storedViewTab === 'collection') {
       setActiveViewTab(storedViewTab);
+    } else if (storedViewTab === 'settings') {
+      setActiveViewTab('calculator');
+      setShowCompanySettings(true);
+    }
+    const storedShowSettings = localStorage.getItem('brokerage_v2_show_company_settings');
+    if (storedShowSettings !== null) {
+      setShowCompanySettings(storedShowSettings === 'true');
     }
     hasHydratedRef.current = true;
 
@@ -390,12 +398,18 @@ export default function Home() {
     };
   }, [isClient, authReady, authUser, activeCycle.id]);
 
-  // Persist activeViewTab across browser refreshes
+  // Persist activeViewTab & showCompanySettings across browser refreshes
   useEffect(() => {
     if (isClient && hasHydratedRef.current) {
       safeLocalStorageSet('brokerage_v2_active_view_tab', activeViewTab);
     }
   }, [activeViewTab, isClient]);
+
+  useEffect(() => {
+    if (isClient && hasHydratedRef.current) {
+      safeLocalStorageSet('brokerage_v2_show_company_settings', String(showCompanySettings));
+    }
+  }, [showCompanySettings, isClient]);
 
   // Persist cycle-specific calculation settings & filter/bill inputs (only after cycle settings have hydrated)
   useEffect(() => {
@@ -1109,8 +1123,8 @@ export default function Home() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveViewTab('settings')}
-            className={`workspace-nav-btn${activeViewTab === 'settings' ? ' active' : ''}`}
+            onClick={() => setShowCompanySettings((prev) => !prev)}
+            className={`workspace-nav-btn${showCompanySettings ? ' active' : ''}`}
           >
             <span>⚙️</span>
             <span>Company &amp; PDF Settings</span>
@@ -1153,36 +1167,36 @@ export default function Home() {
             <div style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
               {activeViewTab === 'collection'
                 ? 'Collection Status & Brokerage Due List'
-                : activeViewTab === 'settings'
-                ? 'Company & PDF Configuration'
                 : 'Brokerage Calculator & Bill Generation'}
             </div>
             <div style={{ fontSize: '11.5px', color: '#94a3b8' }}>
               {activeCycle.periodLabel} · {calculationSide === 'buyer' ? 'Buyer Side' : 'Miller Side'}
             </div>
           </div>
-          <div className="liquid-segmented-track">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={() => setActiveViewTab('calculator')}
-              className={`liquid-segmented-btn${activeViewTab === 'calculator' ? ' active' : ''}`}
+              onClick={() => setShowCompanySettings((prev) => !prev)}
+              className={showCompanySettings ? 'liquid-btn-primary liquid-btn-compact' : 'liquid-btn-secondary liquid-btn-compact'}
             >
-              📊 Calculator
+              ⚙️ {showCompanySettings ? 'Hide Company & PDF Settings' : 'Company & PDF Settings'}
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveViewTab('collection')}
-              className={`liquid-segmented-btn${activeViewTab === 'collection' ? ' active' : ''}`}
-            >
-              📋 Collection Status
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveViewTab('settings')}
-              className={`liquid-segmented-btn${activeViewTab === 'settings' ? ' active' : ''}`}
-            >
-              ⚙️ Settings
-            </button>
+            <div className="liquid-segmented-track">
+              <button
+                type="button"
+                onClick={() => setActiveViewTab('calculator')}
+                className={`liquid-segmented-btn${activeViewTab === 'calculator' ? ' active' : ''}`}
+              >
+                📊 Calculator
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveViewTab('collection')}
+                className={`liquid-segmented-btn${activeViewTab === 'collection' ? ' active' : ''}`}
+              >
+                📋 Collection Status
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1212,21 +1226,21 @@ export default function Home() {
             />
           )}
 
-          {activeViewTab === 'settings' ? (
-            <section className="glass-section-card liquid-enter" style={{ padding: '1.35rem 1.5rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.15rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.85rem' }}>
+          {showCompanySettings && (
+            <section className="glass-section-card liquid-enter" style={{ padding: '1.25rem 1.4rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.75rem' }}>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#93c5fd' }}>Company &amp; PDF Settings</h2>
-                  <p style={{ margin: '3px 0 0', fontSize: '12px', color: '#94a3b8' }}>
+                  <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#93c5fd' }}>Company &amp; PDF Settings</h2>
+                  <p style={{ margin: '2px 0 0', fontSize: '11.5px', color: '#94a3b8' }}>
                     Persists independently of Excel uploads and billing cycles.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveViewTab('calculator')}
+                  onClick={() => setShowCompanySettings(false)}
                   className="liquid-btn-secondary liquid-btn-compact"
                 >
-                  ← Back to Calculator
+                  ▲ Collapse
                 </button>
               </div>
 
@@ -1378,7 +1392,9 @@ export default function Home() {
                 </div>
               </div>
             </section>
-          ) : activeViewTab === 'collection' ? (
+          )}
+
+          {activeViewTab === 'collection' ? (
             <CollectionStatus
               data={excelData}
               commissionType={commissionType}
