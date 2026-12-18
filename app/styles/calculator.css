@@ -130,8 +130,8 @@ html, body {
 /* ========== Calculator Desktop Split Panel ========== */
 .calculator-split-layout {
   display: grid;
-  grid-template-columns: 370px minmax(0, 1fr);
-  gap: 1.15rem;
+  grid-template-columns: 326px minmax(0, 1fr);
+  gap: 1.05rem;
   align-items: start;
 }
 

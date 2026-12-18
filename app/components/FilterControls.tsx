@@ -171,8 +171,9 @@ const FilterControls: React.FC<Props> = ({
   }, [fromMonth, fromYear, toMonth, toYear, activeCycle.id]);
 
   return (
-    <div className="filter-controls">
-      <div className="form-row">
+    <div className="filter-controls" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+      {/* Row 1: Party & Place Filters */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.85rem' }}>
         <label>
           Select Miller:
           <select value={selectedMiller} onChange={e => onMillerChange(e.target.value)}>
@@ -202,7 +203,10 @@ const FilterControls: React.FC<Props> = ({
             ))}
           </select>
         </label>
+      </div>
 
+      {/* Row 2: Rate & Bill Identity */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.85rem', alignItems: 'end' }}>
         <label>
           Commission Type:
           <select
@@ -234,34 +238,6 @@ const FilterControls: React.FC<Props> = ({
             />
           </label>
         )}
-
-        <label>
-          Period From:
-          <select value={fromMonth} onChange={e => setFromMonth(e.target.value)}>
-            {months.map(month => (
-              <option key={month} value={month}>{month}</option>
-            ))}
-          </select>
-          <select value={fromYear} onChange={e => setFromYear(e.target.value)}>
-            {years.map(year => (
-              <option key={year} value={year.toString()}>{year}</option>
-            ))}
-          </select>
-        </label>
-
-        <label>
-          To:
-          <select value={toMonth} onChange={e => setToMonth(e.target.value)}>
-            {months.map(month => (
-              <option key={month} value={month}>{month}</option>
-            ))}
-          </select>
-          <select value={toYear} onChange={e => setToYear(e.target.value)}>
-            {years.map(year => (
-              <option key={year} value={year.toString()}>{year}</option>
-            ))}
-          </select>
-        </label>
 
         <label>
           Bill No:
@@ -360,7 +336,41 @@ const FilterControls: React.FC<Props> = ({
             onChange={e => onBillDateChange(e.target.value)}
           />
         </label>
+      </div>
 
+      {/* Row 3: Billing Period Range */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.85rem' }}>
+        <label>
+          Period From:
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 92px', gap: '6px' }}>
+            <select value={fromMonth} onChange={e => setFromMonth(e.target.value)}>
+              {months.map(month => (
+                <option key={month} value={month}>{month}</option>
+              ))}
+            </select>
+            <select value={fromYear} onChange={e => setFromYear(e.target.value)}>
+              {years.map(year => (
+                <option key={year} value={year.toString()}>{year}</option>
+              ))}
+            </select>
+          </div>
+        </label>
+
+        <label>
+          Period To:
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 92px', gap: '6px' }}>
+            <select value={toMonth} onChange={e => setToMonth(e.target.value)}>
+              {months.map(month => (
+                <option key={month} value={month}>{month}</option>
+              ))}
+            </select>
+            <select value={toYear} onChange={e => setToYear(e.target.value)}>
+              {years.map(year => (
+                <option key={year} value={year.toString()}>{year}</option>
+              ))}
+            </select>
+          </div>
+        </label>
       </div>
     </div>
   );
