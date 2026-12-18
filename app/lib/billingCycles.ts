@@ -44,6 +44,7 @@ export interface ImportVersionRecord {
   ambiguousCount: number;
   modifiedDiffs: ImportModifiedDiff[];
   affectedBillRefs: Array<{ billId: string; billNo: number | string; partyName: string; brokerageDiff: number }>;
+  hasSnapshot?: boolean;
   snapshotRows?: any[];
 }
 

@@ -145,6 +145,12 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
     const datasetId = `ds_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const taggedRows = filteredPreview.deduplicatedRows.map((r) => ({ ...r, __datasetId: datasetId }));
 
+    let hasSnapshot = false;
+    try {
+      localStorage.setItem(`brokerage_v2_snapshot_${datasetId}_v1`, JSON.stringify(taggedRows));
+      hasSnapshot = true;
+    } catch {}
+
     const batchMeta: ImportBatchMeta = {
       id: `batch_${Date.now()}`,
       datasetId,
@@ -175,6 +181,7 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
           ambiguousCount: 0,
           modifiedDiffs: [],
           affectedBillRefs: [],
+          hasSnapshot,
         },
       ],
     };

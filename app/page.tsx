@@ -8,6 +8,7 @@ import DataPreviewBuyerSide from './components/DataPreviewB';
 import { CollectionStatus } from './components/CollectionStatus';
 import BillingCycleBar from './components/BillingCycleBar';
 import ReuploadModal from './components/ReuploadModal';
+import LoginScreen from './components/LoginScreen';
 import {
   BillingCycle,
   DEFAULT_BILLING_CYCLES,
@@ -33,6 +34,9 @@ import {
 import { parseTransactionDate, isDateInRange } from './lib/dateUtils';
 import {
   isFirebaseConfigured,
+  isAuthorizedAdminUid,
+  subscribeToAuthState,
+  signOutAdmin,
   subscribeToBillingCycles,
   saveBillingCycleToFirestore,
   subscribeToCycleTransactions,
@@ -80,6 +84,9 @@ export default function Home() {
     return `${yyyy}-${mm}-${dd}`;
   });
   const [isClient, setIsClient] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<{ uid: string; email: string | null } | null>(null);
+  const [authError, setAuthError] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [periodOfBilling, setPeriodOfBilling] = useState(DEFAULT_BILLING_CYCLES[0].periodLabel);
@@ -197,6 +204,22 @@ export default function Home() {
     if (storedGstInPdf !== null) setShowGstInPdf(storedGstInPdf === 'true');
     hasHydratedRef.current = true;
 
+    const unsubAuth = subscribeToAuthState((user) => {
+      if (user) {
+        if (isAuthorizedAdminUid(user.uid)) {
+          setAuthUser({ uid: user.uid, email: user.email });
+          setAuthError('');
+        } else {
+          signOutAdmin().catch(() => {});
+          setAuthUser(null);
+          setAuthError('This account is not authorized to access Tejas Canvassing.');
+        }
+      } else {
+        setAuthUser(null);
+      }
+      setAuthReady(true);
+    });
+
     // Restore saved billing cycles & activeCycleId
     const storedCycles = localStorage.getItem('brokerage_v2_cycles');
     if (storedCycles) {
@@ -214,11 +237,15 @@ export default function Home() {
     if (storedActiveId) {
       setActiveCycleId(storedActiveId);
     }
+
+    return () => {
+      unsubAuth();
+    };
   }, []);
 
-  // Subscribe to billing cycles in Firestore
+  // Subscribe to billing cycles in Firestore ONLY after authenticated & authorized
   useEffect(() => {
-    if (!isClient || !isFirebaseConfigured()) return;
+    if (!isClient || !authReady || !authUser || !isFirebaseConfigured()) return;
     const unsub = subscribeToBillingCycles((remoteCycles) => {
       setCycles((prev) => {
         const map = new Map<string, BillingCycle>();
@@ -288,7 +315,7 @@ export default function Home() {
     }
     setGeneratedBills(cachedBills);
 
-    if (!isFirebaseConfigured()) return;
+    if (!authReady || !authUser || !isFirebaseConfigured()) return;
 
     const unsubTx = subscribeToCycleTransactions(cycleId, (remoteRows) => {
       if (activeCycleIdRef.current !== cycleId) return;
@@ -312,7 +339,7 @@ export default function Home() {
       unsubTx();
       unsubBills();
     };
-  }, [isClient, activeCycle.id]);
+  }, [isClient, authReady, authUser, activeCycle.id]);
 
   // Persist cycle-specific calculation settings (only after cycle settings have hydrated)
   useEffect(() => {
@@ -507,6 +534,14 @@ export default function Home() {
       (b) => (b.datasetId || b.id) === datasetId
     );
     const nextVersionNum = (existingBatch?.version || 1) + 1;
+    let hasSnapshot = false;
+    if (isClient) {
+      try {
+        localStorage.setItem(`brokerage_v2_snapshot_${datasetId}_v${nextVersionNum}`, JSON.stringify(nextDatasetRows));
+        hasSnapshot = true;
+      } catch {}
+    }
+
     const newVersionRecord: ImportVersionRecord = {
       version: nextVersionNum,
       fileName,
@@ -519,6 +554,7 @@ export default function Home() {
       ambiguousCount: reconciliation.ambiguousItems.length,
       modifiedDiffs: reconciliation.modifiedItems.map((m) => m.diff),
       affectedBillRefs: reconciliation.affectedBills,
+      hasSnapshot,
     };
 
     const updatedHistory = (activeCycle.importHistory || []).map((b) => {
@@ -594,9 +630,19 @@ export default function Home() {
   };
 
   const handleRestoreVersion = async (batch: ImportBatchMeta, version: ImportVersionRecord) => {
-    if (!version.snapshotRows) return;
     const datasetId = batch.datasetId || batch.id;
-    const hasBilled = version.snapshotRows.some((r, idx) =>
+    let snapshotRows = version.snapshotRows;
+    if (!snapshotRows && isClient) {
+      try {
+        const raw = localStorage.getItem(`brokerage_v2_snapshot_${datasetId}_v${version.version}`);
+        if (raw) snapshotRows = JSON.parse(raw);
+      } catch {}
+    }
+    if (!snapshotRows) {
+      setError(`Snapshot for v${version.version} is not available in local cache.`);
+      return;
+    }
+    const hasBilled = snapshotRows.some((r, idx) =>
       billedTxIndex.has(getCanonicalTransactionId(r, idx))
     );
     const msg = hasBilled
@@ -606,7 +652,7 @@ export default function Home() {
 
     const targetCycleId = activeCycle.id;
     const otherRows = excelData.filter((r) => r.__datasetId !== datasetId);
-    const restoredRows = version.snapshotRows.map((r) => ({ ...r, __datasetId: datasetId }));
+    const restoredRows = snapshotRows.map((r) => ({ ...r, __datasetId: datasetId }));
     const nextAllRows = [...otherRows, ...restoredRows];
     const nowIso = new Date().toISOString();
     const nextVerNum = (batch.version || 1) + 1;
@@ -927,11 +973,50 @@ export default function Home() {
     return combined;
   }, [isClient, excelData, cycles, activeCycle.id]);
 
+  if (isClient && !authReady) {
+    return (
+      <main className="container">
+        <header className="header">
+          <h1>TEJAS CANVASSING</h1>
+          <p>Brokerage Commission Calculator</p>
+        </header>
+        <div>Checking authentication...</div>
+      </main>
+    );
+  }
+
+  if (isClient && authReady && !authUser) {
+    return <LoginScreen externalError={authError} />;
+  }
+
   return (
     <main className="container">
-      <header className="header">
-        <h1>TEJAS CANVASSING</h1>
-        <p>Brokerage Commission Calculator</p>
+      <header className="header" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+        <div>
+          <h1>TEJAS CANVASSING</h1>
+          <p>Brokerage Commission Calculator</p>
+        </div>
+        {isClient && authUser && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', fontSize: '12px', color: '#cbd5e1' }}>
+            <span>Signed in: <strong>{authUser.email}</strong></span>
+            <button
+              type="button"
+              onClick={() => signOutAdmin()}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '6px',
+                background: 'rgba(239, 68, 68, 0.18)',
+                color: '#fca5a5',
+                border: '1px solid rgba(248, 113, 113, 0.4)',
+                fontWeight: 700,
+                fontSize: '12px',
+                cursor: 'pointer',
+              }}
+            >
+              Sign Out
+            </button>
+          </div>
+        )}
       </header>
 
       {isClient ? (

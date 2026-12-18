@@ -1,5 +1,15 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import {
+  getAuth,
+  Auth,
+  User,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
+} from 'firebase/auth';
+import {
   getFirestore,
   Firestore,
   collection,
@@ -42,19 +52,70 @@ export const isFirebaseConfigured = (): boolean => {
 
 let app: FirebaseApp | null = null;
 let db: Firestore | null = null;
+let auth: Auth | null = null;
 
 if (typeof window !== 'undefined' || isFirebaseConfigured()) {
   try {
     if (isFirebaseConfigured()) {
       app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
       db = getFirestore(app);
+      if (typeof window !== 'undefined') {
+        auth = getAuth(app);
+        setPersistence(auth, browserLocalPersistence).catch(() => {});
+      }
     }
   } catch (err) {
     console.warn('Firebase initialization skipped or failed:', err);
   }
 }
 
-export { app, db };
+export { app, db, auth };
+
+export function getAuthorizedAdminUids(): string[] {
+  const raw = process.env.NEXT_PUBLIC_ADMIN_UIDS || '';
+  return raw
+    .split(',')
+    .map((u) => u.trim())
+    .filter(Boolean);
+}
+
+export function isAuthorizedAdminUid(uid?: string | null): boolean {
+  if (!uid) return false;
+  const allowed = getAuthorizedAdminUids();
+  if (allowed.length === 0) return false;
+  return allowed.includes(uid);
+}
+
+export function subscribeToAuthState(
+  onUser: (user: User | null) => void
+): () => void {
+  if (!auth) {
+    onUser(null);
+    return () => {};
+  }
+  return onAuthStateChanged(auth, onUser);
+}
+
+export async function signInAdminWithEmail(
+  email: string,
+  password: string
+): Promise<{ user: User; authorized: boolean }> {
+  if (!auth) {
+    throw new Error('Firebase Authentication is not configured.');
+  }
+  await setPersistence(auth, browserLocalPersistence);
+  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  const authorized = isAuthorizedAdminUid(cred.user.uid);
+  if (!authorized) {
+    await signOut(auth);
+  }
+  return { user: cred.user, authorized };
+}
+
+export async function signOutAdmin(): Promise<void> {
+  if (!auth) return;
+  await signOut(auth);
+}
 
 export interface CollectionEntriesData {
   paymentStatusMap: Record<string, 'Received' | 'Not Received'>;

@@ -336,7 +336,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                               v{v.version} ({v.fileName}) · {formatKolkataTimestamp(v.reuploadedAt)} · +{v.addedCount} / ~{v.modifiedCount} / -{v.missingCount} / ?{v.ambiguousCount}
                               {v.affectedBillRefs.length > 0 ? ` · Affected Bills: ${v.affectedBillRefs.map((b) => `#${b.billNo}`).join(', ')}` : ''}
                             </span>
-                            {onRestoreVersion && v.snapshotRows && v.version !== (batch.version || 1) && (
+                            {onRestoreVersion && (v.hasSnapshot || v.snapshotRows) && v.version !== (batch.version || 1) && (
                               <button
                                 type="button"
                                 onClick={() => onRestoreVersion(batch, v)}
