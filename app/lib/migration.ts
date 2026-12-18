@@ -5,10 +5,12 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  ALL_PERIODS_KEY,
   db,
   fetchLegacyCollectionMasterEntries,
   CollectionEntriesData,
   CycleBuyerEntryDoc,
+  sanitizeFirestorePayload,
   saveBillingCycleToFirestore,
 } from './firebase';
 import {
@@ -17,6 +19,7 @@ import {
   encodeFirestoreDocId,
   normalizePartyName,
 } from './billingCycles';
+import { buildHistoricalBuyerLedgerPlan } from './buyerLedger';
 
 export interface AmbiguousMigrationRecord {
   buyerOrKey: string;
@@ -156,7 +159,7 @@ export function buildMigrationPlanFromData(
     } else {
       const entry = registerBuyer(key);
       if (!entry.receivedAmountByPeriod) entry.receivedAmountByPeriod = {};
-      entry.receivedAmountByPeriod['__all__'] = String(val);
+      entry.receivedAmountByPeriod[ALL_PERIODS_KEY] = String(val);
     }
   });
 
@@ -236,15 +239,13 @@ export async function dryRunLegacyMigration(
  */
 export async function executeLegacyMigration(
   targetCycleId = HISTORICAL_CYCLE_ID
-): Promise<{ report: MigrationDryRunReport; writtenCount: number }> {
+): Promise<{ report: MigrationDryRunReport; writtenCount: number; ledgerWrittenCount: number }> {
   if (!db) {
     throw new Error('Firestore is not configured.');
   }
 
+  const legacyData = await fetchLegacyCollectionMasterEntries();
   const report = await dryRunLegacyMigration(targetCycleId);
-  if (!report.legacyDocExists || report.recordsToMigrateCount === 0) {
-    return { report, writtenCount: 0 };
-  }
 
   // Ensure default billing cycles exist in Firestore
   for (const cycle of DEFAULT_BILLING_CYCLES) {
@@ -255,15 +256,41 @@ export async function executeLegacyMigration(
   const CHUNK = 400;
   let writtenCount = 0;
 
-  for (let i = 0; i < report.entriesToCreate.length; i += CHUNK) {
-    const batch = writeBatch(db);
-    const slice = report.entriesToCreate.slice(i, i + CHUNK);
-    slice.forEach(({ docId, entry }) => {
-      batch.set(doc(colRef, docId), entry);
-      writtenCount++;
-    });
-    await batch.commit();
+  if (report.legacyDocExists && report.recordsToMigrateCount > 0) {
+    for (let i = 0; i < report.entriesToCreate.length; i += CHUNK) {
+      const batch = writeBatch(db);
+      const slice = report.entriesToCreate.slice(i, i + CHUNK);
+      slice.forEach(({ docId, entry }) => {
+        batch.set(doc(colRef, docId), sanitizeFirestorePayload(entry));
+        writtenCount++;
+      });
+      await batch.commit();
+    }
   }
 
-  return { report, writtenCount };
+  // Also seed idempotent historical_summary entries into buyers/{buyerId}/ledger
+  let ledgerWrittenCount = 0;
+  if (legacyData && targetCycleId === HISTORICAL_CYCLE_ID) {
+    const ledgerPlan = buildHistoricalBuyerLedgerPlan(legacyData, targetCycleId);
+    for (let i = 0; i < ledgerPlan.length; i += CHUNK) {
+      const batch = writeBatch(db);
+      const slice = ledgerPlan.slice(i, i + CHUNK);
+      slice.forEach(({ buyerId, buyerName, entry }) => {
+        batch.set(
+          doc(db!, 'buyers', buyerId),
+          { buyerId, buyerName, updatedAt: new Date().toISOString() },
+          { merge: true }
+        );
+        batch.set(
+          doc(db!, 'buyers', buyerId, 'ledger', entry.id),
+          sanitizeFirestorePayload(entry),
+          { merge: true }
+        );
+        ledgerWrittenCount++;
+      });
+      await batch.commit();
+    }
+  }
+
+  return { report, writtenCount, ledgerWrittenCount };
 }
