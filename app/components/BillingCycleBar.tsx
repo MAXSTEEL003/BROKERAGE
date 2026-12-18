@@ -17,6 +17,7 @@ import {
   executeLegacyMigration,
   MigrationDryRunReport,
 } from '../lib/migration';
+import AppleGlassSelect from './AppleGlassSelect';
 
 interface BillingCycleBarProps {
   cycles: BillingCycle[];
@@ -160,27 +161,19 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
           >
             Billing Cycle:
           </label>
-          <select
-            id="billing-cycle-select"
-            value={activeCycle.id}
-            onChange={(e) => onSelectCycle(e.target.value)}
-            style={{
-              background: '#0f172a',
-              color: '#f8fafc',
-              border: '1px solid rgba(59, 130, 246, 0.5)',
-              borderRadius: '6px',
-              padding: '6px 12px',
-              fontSize: '13.5px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            {cycles.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.id})
-              </option>
-            ))}
-          </select>
+          <div style={{ minWidth: '280px' }}>
+            <AppleGlassSelect
+              id="billing-cycle-select"
+              value={activeCycle.id}
+              onChange={(val) => onSelectCycle(val)}
+              searchable={false}
+              triggerStyle={{ fontWeight: 600 }}
+              options={cycles.map((c) => ({
+                value: c.id,
+                label: `${c.name} (${c.id})`,
+              }))}
+            />
+          </div>
 
           <span
             style={{

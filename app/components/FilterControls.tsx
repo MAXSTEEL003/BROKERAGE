@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BillingCycle, MONTH_NAMES, getCycleStorageKey } from '../lib/billingCycles';
+import AppleGlassSelect from './AppleGlassSelect';
 
 interface Props {
   millers: string[];
@@ -176,32 +177,38 @@ const FilterControls: React.FC<Props> = ({
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.85rem' }}>
         <label>
           Select Miller:
-          <select value={selectedMiller} onChange={e => onMillerChange(e.target.value)}>
-            <option value="all">All Millers</option>
-            {[...millers].sort().map(miller => (
-              <option key={miller} value={miller}>{miller}</option>
-            ))}
-          </select>
+          <AppleGlassSelect
+            value={selectedMiller}
+            onChange={(val) => onMillerChange(val)}
+            options={[
+              { value: 'all', label: 'All Millers' },
+              ...[...millers].sort().map((miller) => ({ value: miller, label: miller })),
+            ]}
+          />
         </label>
 
         <label>
           Select Buyer:
-          <select value={selectedBuyer} onChange={e => onBuyerChange(e.target.value.trim())}>
-            <option value="all">All Buyers</option>
-            {[...buyers].sort().map(buyer => (
-              <option key={buyer} value={buyer}>{buyer}</option>
-            ))}
-          </select>
+          <AppleGlassSelect
+            value={selectedBuyer}
+            onChange={(val) => onBuyerChange(val.trim())}
+            options={[
+              { value: 'all', label: 'All Buyers' },
+              ...[...buyers].sort().map((buyer) => ({ value: buyer, label: buyer })),
+            ]}
+          />
         </label>
 
         <label>
           Filter by Place:
-          <select value={shopLocation} onChange={e => onShopLocationChange(e.target.value)}>
-            <option value="all">All Places</option>
-            {combinedPlaces.map(loc => (
-              <option key={loc} value={loc}>{loc}</option>
-            ))}
-          </select>
+          <AppleGlassSelect
+            value={shopLocation}
+            onChange={(val) => onShopLocationChange(val)}
+            options={[
+              { value: 'all', label: 'All Places' },
+              ...combinedPlaces.map((loc) => ({ value: loc, label: loc })),
+            ]}
+          />
         </label>
       </div>
 
@@ -209,13 +216,15 @@ const FilterControls: React.FC<Props> = ({
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '0.85rem', alignItems: 'end' }}>
         <label>
           Commission Type:
-          <select
+          <AppleGlassSelect
             value={commissionType}
-            onChange={e => onCommissionTypeChange(e.target.value as 'fixed' | 'percentage')}
-          >
-            <option value="fixed">Fixed Rate</option>
-            <option value="percentage">Percentage</option>
-          </select>
+            onChange={(val) => onCommissionTypeChange(val as 'fixed' | 'percentage')}
+            searchable={false}
+            options={[
+              { value: 'fixed', label: 'Fixed Rate' },
+              { value: 'percentage', label: 'Percentage' },
+            ]}
+          />
         </label>
 
         {commissionType === 'fixed' ? (
@@ -342,33 +351,37 @@ const FilterControls: React.FC<Props> = ({
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.85rem' }}>
         <label>
           Period From:
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 92px', gap: '6px' }}>
-            <select value={fromMonth} onChange={e => setFromMonth(e.target.value)}>
-              {months.map(month => (
-                <option key={month} value={month}>{month}</option>
-              ))}
-            </select>
-            <select value={fromYear} onChange={e => setFromYear(e.target.value)}>
-              {years.map(year => (
-                <option key={year} value={year.toString()}>{year}</option>
-              ))}
-            </select>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 96px', gap: '6px' }}>
+            <AppleGlassSelect
+              value={fromMonth}
+              onChange={(val) => setFromMonth(val)}
+              searchable={false}
+              options={months.map((month) => ({ value: month, label: month }))}
+            />
+            <AppleGlassSelect
+              value={fromYear}
+              onChange={(val) => setFromYear(val)}
+              searchable={false}
+              options={years.map((year) => ({ value: year.toString(), label: year.toString() }))}
+            />
           </div>
         </label>
 
         <label>
           Period To:
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 92px', gap: '6px' }}>
-            <select value={toMonth} onChange={e => setToMonth(e.target.value)}>
-              {months.map(month => (
-                <option key={month} value={month}>{month}</option>
-              ))}
-            </select>
-            <select value={toYear} onChange={e => setToYear(e.target.value)}>
-              {years.map(year => (
-                <option key={year} value={year.toString()}>{year}</option>
-              ))}
-            </select>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 96px', gap: '6px' }}>
+            <AppleGlassSelect
+              value={toMonth}
+              onChange={(val) => setToMonth(val)}
+              searchable={false}
+              options={months.map((month) => ({ value: month, label: month }))}
+            />
+            <AppleGlassSelect
+              value={toYear}
+              onChange={(val) => setToYear(val)}
+              searchable={false}
+              options={years.map((year) => ({ value: year.toString(), label: year.toString() }))}
+            />
           </div>
         </label>
       </div>

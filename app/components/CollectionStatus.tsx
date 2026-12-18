@@ -20,6 +20,7 @@ import {
   recomputeLedgerRunningBalances,
 } from '../lib/buyerLedger';
 import BuyerDetailPanel from './BuyerDetailPanel';
+import AppleGlassSelect from './AppleGlassSelect';
 
 interface BankDetails {
   accName: string;
@@ -1500,22 +1501,17 @@ export const CollectionStatus: React.FC<Props> = ({
               <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#ef4444', marginBottom: '5px' }}>
                 ⏳ Unpaid Paid-Till Filter
               </label>
-              <select
+              <AppleGlassSelect
                 value={unpaidPaidTillFilter}
-                onChange={e => setUnpaidPaidTillFilter(e.target.value)}
-                style={{
-                  width: '100%',
-                  color: '#fca5a5',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                }}
-              >
-                <option value="all">🌟 All Statuses</option>
-                <option value="none">Unpaid (None)</option>
-                {availableMonthsList.map(m => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
-              </select>
+                onChange={(val) => setUnpaidPaidTillFilter(val)}
+                searchable={false}
+                triggerStyle={{ color: '#fca5a5', border: '1px solid rgba(255, 105, 97, 0.42)' }}
+                options={[
+                  { value: 'all', label: '🌟 All Statuses' },
+                  { value: 'none', label: 'Unpaid (None)' },
+                  ...availableMonthsList.map((m) => ({ value: m, label: m })),
+                ]}
+              />
             </div>
           )}
 
@@ -1524,23 +1520,14 @@ export const CollectionStatus: React.FC<Props> = ({
             <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#38bdf8', marginBottom: '5px' }}>
               📍 Place Filter
             </label>
-            <select
+            <AppleGlassSelect
               value={selectedPlaces.includes('all') ? 'all' : selectedPlaces[0] || 'all'}
-              onChange={e => {
-                const val = e.target.value;
-                setSelectedPlaces(val === 'all' ? ['all'] : [val]);
-              }}
-              style={{
-                width: '100%',
-                fontSize: '12px',
-                fontWeight: 600,
-              }}
-            >
-              <option value="all">🌟 All Places ({allPlacesList.length})</option>
-              {allPlacesList.map(p => (
-                <option key={p} value={p}>{p}</option>
-              ))}
-            </select>
+              onChange={(val) => setSelectedPlaces(val === 'all' ? ['all'] : [val])}
+              options={[
+                { value: 'all', label: `🌟 All Places (${allPlacesList.length})` },
+                ...allPlacesList.map((p) => ({ value: p, label: p })),
+              ]}
+            />
           </div>
 
           {/* Search Input */}
