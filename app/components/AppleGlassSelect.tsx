@@ -240,7 +240,7 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
           WebkitBackdropFilter: 'blur(12px) saturate(150%)',
           fontSize: '12.5px',
           fontWeight: 500,
-          fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif",
+          fontFamily: "'Source Sans 3', 'Source Sans Pro', -apple-system, BlinkMacSystemFont, sans-serif",
           cursor: 'pointer',
           textAlign: 'left',
           ...triggerStyle,

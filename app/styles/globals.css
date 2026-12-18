@@ -64,7 +64,7 @@ html {
 }
 
 body {
-  font-family: 'Inter', 'Segoe UI', 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Source Sans 3', 'Source Sans Pro', -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--text-primary);
   background: linear-gradient(
     135deg,
@@ -553,7 +553,7 @@ input[type="number"] {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif;
+  font-family: 'Source Sans 3', 'Source Sans Pro', -apple-system, BlinkMacSystemFont, sans-serif;
   font-weight: 500;
   letter-spacing: -0.01em;
   cursor: pointer;
