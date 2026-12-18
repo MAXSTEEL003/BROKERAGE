@@ -901,7 +901,22 @@ export const loadBulkBillingConfigFromFirestore = async (): Promise<BulkBillingC
   try {
     const snap = await getDoc(doc(db, 'buyers', BULK_BILLING_CONFIG_DOC_ID));
     if (!snap.exists()) return null;
-    return snap.data() as BulkBillingConfig;
+    const raw = snap.data() as Partial<BulkBillingConfig>;
+    const normalizedOverrides: BulkBillingConfig['overrides'] = {};
+    Object.entries(raw.overrides || {}).forEach(([k, v]) => {
+      if (!v) return;
+      normalizedOverrides[k] = {
+        ...v,
+        status: v.status || 'active',
+      };
+    });
+    return {
+      defaultPeriod: raw.defaultPeriod || { fromMonth: 8, fromYear: 2026, toMonth: 11, toYear: 2026 },
+      policies: raw.policies || {},
+      overrides: normalizedOverrides,
+      seededBuyerIds: Array.isArray(raw.seededBuyerIds) ? raw.seededBuyerIds : [],
+      updatedAt: raw.updatedAt || new Date().toISOString(),
+    };
   } catch (err) {
     console.warn('Failed to load bulk billing config from Firestore:', (err as any)?.message || err);
     return null;

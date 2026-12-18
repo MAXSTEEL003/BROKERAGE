@@ -13,9 +13,21 @@ import {
 import {
   BillingCycle,
   GeneratedBillRecord,
+  MONTH_NAMES,
   encodeFirestoreDocId,
   normalizePartyName,
 } from '../lib/billingCycles';
+import {
+  BillingPolicyType,
+  BulkBillingConfig,
+  BuyerBillingPolicy,
+  OneTimeBillingOverride,
+  computeRecurringPeriodForPolicy,
+  formatMonthYearShort,
+  getPolicyFrequencyMonths,
+  loadBulkBillingConfigFromLocalStorage,
+  saveBulkBillingConfigToLocalStorage,
+} from '../lib/buyerPeriodConfig';
 import {
   BuyerBillingCycle,
   BuyerBillingFrequency,
@@ -39,8 +51,10 @@ import {
 import {
   createBuyerCycleAndBillAtomically,
   isFirebaseConfigured,
+  loadBulkBillingConfigFromFirestore,
   loadBuyerDetailFromFirestore,
   recordBuyerPaymentAtomically,
+  saveBulkBillingConfigToFirestore,
   saveBuyerBilledTillToFirestore,
   saveBuyerLedgerEntryToFirestore,
 } from '../lib/firebase';
@@ -238,6 +252,139 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
     }
     setActionNotice(cleaned ? `Saved Billed Till: ${cleaned}` : 'Cleared Billed Till');
   };
+
+  // ── Buyer Billing Policy & One-Time Override State ──
+  const [bulkCfg, setBulkCfg] = useState<BulkBillingConfig>(() => loadBulkBillingConfigFromLocalStorage());
+  const savedPolicy = bulkCfg.policies[buyerId];
+  const activeOverride =
+    bulkCfg.overrides[buyerId] && bulkCfg.overrides[buyerId].status === 'active'
+      ? bulkCfg.overrides[buyerId]
+      : null;
+
+  const [policyType, setPolicyType] = useState<BillingPolicyType>(savedPolicy?.policyType || 'global_default');
+  const [policyFreqMonths, setPolicyFreqMonths] = useState<number>(savedPolicy?.frequencyMonths || 12);
+  const [policyAnchorMonth, setPolicyAnchorMonth] = useState<number>(savedPolicy?.anchorStartMonth || 4);
+  const [policyAnchorYear, setPolicyAnchorYear] = useState<number>(savedPolicy?.anchorStartYear || 2026);
+  const [ovFromMonth, setOvFromMonth] = useState<number>(activeOverride?.fromMonth || bulkCfg.defaultPeriod.fromMonth);
+  const [ovFromYear, setOvFromYear] = useState<number>(activeOverride?.fromYear || bulkCfg.defaultPeriod.fromYear);
+  const [ovToMonth, setOvToMonth] = useState<number>(activeOverride?.toMonth || bulkCfg.defaultPeriod.toMonth);
+  const [ovToYear, setOvToYear] = useState<number>(activeOverride?.toYear || bulkCfg.defaultPeriod.toYear);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured()) return;
+    loadBulkBillingConfigFromFirestore().then((remote) => {
+      if (!remote) return;
+      setBulkCfg(remote);
+      saveBulkBillingConfigToLocalStorage(remote);
+      const p = remote.policies[buyerId];
+      if (p) {
+        setPolicyType(p.policyType);
+        setPolicyFreqMonths(p.frequencyMonths || getPolicyFrequencyMonths(p.policyType));
+        setPolicyAnchorMonth(p.anchorStartMonth || 4);
+        setPolicyAnchorYear(p.anchorStartYear || 2026);
+      }
+      const ov = remote.overrides[buyerId];
+      if (ov && ov.status === 'active') {
+        setOvFromMonth(ov.fromMonth);
+        setOvFromYear(ov.fromYear);
+        setOvToMonth(ov.toMonth);
+        setOvToYear(ov.toYear);
+      }
+    });
+  }, [buyerId]);
+
+  const persistBuyerBulkCfg = async (next: BulkBillingConfig, notice: string) => {
+    setBulkCfg(next);
+    saveBulkBillingConfigToLocalStorage(next);
+    if (isFirebaseConfigured()) {
+      await saveBulkBillingConfigToFirestore(next);
+    }
+    setActionNotice(notice);
+  };
+
+  const handleSaveBillingPolicy = async () => {
+    const nextPolicies = { ...bulkCfg.policies };
+    if (policyType === 'global_default') {
+      delete nextPolicies[buyerId];
+    } else {
+      const policyObj: BuyerBillingPolicy = {
+        buyerId,
+        buyerName,
+        policyType,
+        frequencyMonths: getPolicyFrequencyMonths(policyType, policyFreqMonths),
+        anchorStartMonth: policyAnchorMonth,
+        anchorStartYear: policyAnchorYear,
+        updatedAt: new Date().toISOString(),
+      };
+      nextPolicies[buyerId] = policyObj;
+    }
+    await persistBuyerBulkCfg(
+      { ...bulkCfg, policies: nextPolicies, updatedAt: new Date().toISOString() },
+      `Saved billing policy (${policyType === 'global_default' ? 'Global Default' : policyType}) for ${buyerName} without modifying ledger.`
+    );
+  };
+
+  const handleApplyOneTimeOverride = async () => {
+    const ovObj: OneTimeBillingOverride = {
+      buyerId,
+      buyerName,
+      fromMonth: ovFromMonth,
+      fromYear: ovFromYear,
+      toMonth: ovToMonth,
+      toYear: ovToYear,
+      status: 'active',
+      completedAt: null,
+      updatedAt: new Date().toISOString(),
+    };
+    await persistBuyerBulkCfg(
+      {
+        ...bulkCfg,
+        overrides: { ...bulkCfg.overrides, [buyerId]: ovObj },
+        updatedAt: new Date().toISOString(),
+      },
+      `Applied one-time override (${formatMonthYearShort(ovFromMonth, ovFromYear)} – ${formatMonthYearShort(ovToMonth, ovToYear)}) for ${buyerName}.`
+    );
+  };
+
+  const handleRemoveOverride = async () => {
+    const nextOverrides = { ...bulkCfg.overrides };
+    delete nextOverrides[buyerId];
+    await persistBuyerBulkCfg(
+      { ...bulkCfg, overrides: nextOverrides, updatedAt: new Date().toISOString() },
+      `Removed one-time override for ${buyerName}.`
+    );
+  };
+
+  const handleResetBuyerToGlobalDefault = async () => {
+    const nextPolicies = { ...bulkCfg.policies };
+    const nextOverrides = { ...bulkCfg.overrides };
+    delete nextPolicies[buyerId];
+    delete nextOverrides[buyerId];
+    setPolicyType('global_default');
+    await persistBuyerBulkCfg(
+      { ...bulkCfg, policies: nextPolicies, overrides: nextOverrides, updatedAt: new Date().toISOString() },
+      `Reset ${buyerName} to Global Default (${formatMonthYearShort(bulkCfg.defaultPeriod.fromMonth, bulkCfg.defaultPeriod.fromYear)} – ${formatMonthYearShort(bulkCfg.defaultPeriod.toMonth, bulkCfg.defaultPeriod.toYear)}).`
+    );
+  };
+
+  const nextSuggestedPolicyPeriod = useMemo(() => {
+    if (policyType === 'global_default' || policyType === 'manual' || policyType === 'one_time_override') {
+      return `${formatMonthYearShort(bulkCfg.defaultPeriod.fromMonth, bulkCfg.defaultPeriod.fromYear)} – ${formatMonthYearShort(bulkCfg.defaultPeriod.toMonth, bulkCfg.defaultPeriod.toYear)}`;
+    }
+    const { period, nextDue } = computeRecurringPeriodForPolicy(
+      {
+        buyerId,
+        buyerName,
+        policyType,
+        frequencyMonths: getPolicyFrequencyMonths(policyType, policyFreqMonths),
+        anchorStartMonth: policyAnchorMonth,
+        anchorStartYear: policyAnchorYear,
+        updatedAt: '',
+      },
+      bulkCfg.defaultPeriod
+    );
+    return `${formatMonthYearShort(period.fromMonth, period.fromYear)} – ${formatMonthYearShort(period.toMonth, period.toYear)} (Next due: ${formatMonthYearShort(nextDue.month, nextDue.year)})`;
+  }, [buyerId, buyerName, policyType, policyFreqMonths, policyAnchorMonth, policyAnchorYear, bulkCfg.defaultPeriod]);
 
   // Clean up blob URL on unmount or change
   useEffect(() => {
@@ -1261,6 +1408,93 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
       {/* TAB 2: BILLING CYCLES */}
       {activeTab === 'cycles' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          {/* Buyer-Specific Billing Policy & One-Time Override Configuration */}
+          <div style={{ background: '#1e293b', padding: '0.75rem', borderRadius: '8px', border: '1px solid rgba(148,163,184,0.22)', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <strong style={{ color: '#93c5fd', fontSize: '12.5px' }}>Billing Policy &amp; Period Configuration</strong>
+              <span style={{ fontSize: '11px', color: '#94a3b8' }}>
+                Next Suggested: <strong style={{ color: '#34d399' }}>{nextSuggestedPolicyPeriod}</strong>
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.5rem', fontSize: '11px' }}>
+              <label>
+                Billing Policy
+                <select value={policyType} onChange={(e) => setPolicyType(e.target.value as BillingPolicyType)} style={{ width: '100%', padding: '4px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '4px' }}>
+                  <option value="global_default">Follow Global Default</option>
+                  <option value="monthly">Monthly Billing (1m)</option>
+                  <option value="bimonthly">Two-Month Billing (2m)</option>
+                  <option value="quarterly">Three-Month Billing (3m)</option>
+                  <option value="four_monthly">Four-Month Billing (4m)</option>
+                  <option value="half_yearly">Six-Month Billing (6m)</option>
+                  <option value="annual">Strict Annual Billing (12m)</option>
+                  <option value="custom_recurring">Custom Recurring</option>
+                  <option value="manual">Manual Period Selection</option>
+                </select>
+              </label>
+
+              {policyType === 'custom_recurring' && (
+                <label>
+                  Frequency (Months)
+                  <input type="number" min={1} max={36} value={policyFreqMonths} onChange={(e) => setPolicyFreqMonths(Math.max(1, Number(e.target.value) || 1))} style={{ width: '100%', padding: '4px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '4px' }} />
+                </label>
+              )}
+
+              {policyType !== 'global_default' && policyType !== 'manual' && (
+                <>
+                  <label>
+                    Recurring Start Month
+                    <select value={policyAnchorMonth} onChange={(e) => setPolicyAnchorMonth(Number(e.target.value))} style={{ width: '100%', padding: '4px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '4px' }}>
+                      {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    Recurring Start Year
+                    <input type="number" min={2020} max={2035} value={policyAnchorYear} onChange={(e) => setPolicyAnchorYear(Number(e.target.value) || 2026)} style={{ width: '100%', padding: '4px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '4px' }} />
+                  </label>
+                </>
+              )}
+
+              <label>
+                Billed Till (Independent)
+                <div style={{ display: 'flex', gap: '4px' }}>
+                  <input type="text" value={billedTillDraft} onChange={(e) => setBilledTillDraft(e.target.value)} placeholder="e.g. July 2026" style={{ flex: 1, padding: '4px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '4px' }} />
+                  <button type="button" onClick={handleSaveBilledTill} style={{ padding: '4px 8px', background: '#334155', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>Save</button>
+                </div>
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center', fontSize: '11px', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.45rem' }}>
+              <span style={{ color: activeOverride ? '#fbbf24' : '#94a3b8' }}>
+                One-Time Override: {activeOverride ? `${formatMonthYearShort(activeOverride.fromMonth, activeOverride.fromYear)} – ${formatMonthYearShort(activeOverride.toMonth, activeOverride.toYear)} (Active)` : 'None'}
+              </span>
+              <select value={ovFromMonth} onChange={(e) => setOvFromMonth(Number(e.target.value))} style={{ padding: '3px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '4px' }}>
+                {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m.slice(0, 3)}</option>)}
+              </select>
+              <input type="number" value={ovFromYear} onChange={(e) => setOvFromYear(Number(e.target.value) || 2026)} style={{ width: '58px', padding: '3px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '4px' }} />
+              <span>to</span>
+              <select value={ovToMonth} onChange={(e) => setOvToMonth(Number(e.target.value))} style={{ padding: '3px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '4px' }}>
+                {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m.slice(0, 3)}</option>)}
+              </select>
+              <input type="number" value={ovToYear} onChange={(e) => setOvToYear(Number(e.target.value) || 2026)} style={{ width: '58px', padding: '3px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '4px' }} />
+
+              <button type="button" onClick={handleSaveBillingPolicy} style={{ padding: '4px 10px', borderRadius: '4px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+                Save Billing Policy
+              </button>
+              <button type="button" onClick={handleApplyOneTimeOverride} style={{ padding: '4px 10px', borderRadius: '4px', background: '#d97706', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+                Apply One-Time Override
+              </button>
+              {activeOverride && (
+                <button type="button" onClick={handleRemoveOverride} style={{ padding: '4px 10px', borderRadius: '4px', background: '#dc2626', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+                  Remove Override
+                </button>
+              )}
+              <button type="button" onClick={handleResetBuyerToGlobalDefault} style={{ padding: '4px 10px', borderRadius: '4px', background: '#334155', color: '#e2e8f0', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+                Reset to Global Default
+              </button>
+            </div>
+          </div>
+
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ color: '#94a3b8' }}>Independent billing periods for <strong>{buyerName}</strong></span>
             <button type="button" onClick={() => setShowCreateCycleForm((p) => !p)} style={{ padding: '5px 12px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>

@@ -27,13 +27,17 @@ import {
 import {
   BillingPeriodRange,
   BulkBillingConfig,
+  ManualDraftPeriod,
   PeriodShortcutType,
   computeShortcutPeriod,
   createDefaultBulkBillingConfig,
   formatMonthYearShort,
   loadBulkBillingConfigFromLocalStorage,
-  periodsEqual,
+  loadManualDraftsFromLocalStorage,
+  markOneTimeOverrideCompleted,
+  resolveBuyerProposedPeriod,
   saveBulkBillingConfigToLocalStorage,
+  saveManualDraftsToLocalStorage,
   seedInitialBuyerPeriodOverrides,
   suggestNextMonthAfterPaidTill,
 } from '../lib/buyerPeriodConfig';
@@ -54,6 +58,7 @@ import {
   isFirebaseConfigured,
   loadBulkBillingConfigFromFirestore,
   saveBulkBillingConfigToFirestore,
+  saveBuyerBilledTillToFirestore,
 } from '../lib/firebase';
 
 interface CrossCycleMergeModalProps {
@@ -75,7 +80,14 @@ interface CrossCycleMergeModalProps {
   onClose: () => void;
 }
 
-type PeriodFilterMode = 'all' | 'default' | 'custom' | 'out_of_range' | 'already_billed';
+type PeriodFilterMode =
+  | 'all'
+  | 'global_default'
+  | 'one_time_correction'
+  | 'custom_policy'
+  | 'annual_pending'
+  | 'out_of_range'
+  | 'already_billed';
 
 export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
   cycles,
@@ -105,6 +117,9 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
   const [bulkConfig, setBulkConfig] = useState<BulkBillingConfig>(() =>
     loadBulkBillingConfigFromLocalStorage()
   );
+  const [manualDrafts, setManualDrafts] = useState<Record<string, ManualDraftPeriod>>(() =>
+    loadManualDraftsFromLocalStorage()
+  );
 
   const [commonFromMonth, setCommonFromMonth] = useState<number>(bulkConfig.defaultPeriod.fromMonth);
   const [commonFromYear, setCommonFromYear] = useState<number>(bulkConfig.defaultPeriod.fromYear);
@@ -119,7 +134,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
   const [operationMode, setOperationMode] = useState<'unbilled_only' | 'combined_statement'>('unbilled_only');
   const [finalizeNewBills, setFinalizeNewBills] = useState(false);
 
-  const [buyerConfigs, setBuyerConfigs] = useState<BuyerCrossCyclePeriodConfig[]>([]);
+  const [buyerNames, setBuyerNames] = useState<string[]>([]);
   const [busyMessage, setBusyMessage] = useState('');
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
   const [previewTitle, setPreviewTitle] = useState('Combined Brokerage PDF Preview');
@@ -130,13 +145,17 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
     };
   }, [previewPdfUrl]);
 
-  // Persist bulkConfig to localStorage & Firestore
   const persistBulkConfig = (next: BulkBillingConfig) => {
     setBulkConfig(next);
     saveBulkBillingConfigToLocalStorage(next);
     if (isFirebaseConfigured()) {
       void saveBulkBillingConfigToFirestore(next);
     }
+  };
+
+  const persistManualDrafts = (next: Record<string, ManualDraftPeriod>) => {
+    setManualDrafts(next);
+    saveManualDraftsToLocalStorage(next);
   };
 
   // Fetch transactions, finalized bills, collection Paid Till, and Billed Till across all cycles
@@ -173,7 +192,6 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
 
       if (cancelled) return;
 
-      // Merge remote config with localStorage & idempotently seed 7 initial exceptions
       const baseConfig = remoteConfig || loadBulkBillingConfigFromLocalStorage() || createDefaultBulkBillingConfig();
       const { config: seededConfig, changed } = seedInitialBuyerPeriodOverrides(baseConfig, histEntries);
       if (changed || remoteConfig) {
@@ -189,7 +207,6 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
       setCommonToMonth(seededConfig.defaultPeriod.toMonth);
       setCommonToYear(seededConfig.defaultPeriod.toYear);
 
-      // Build map of canonical txId -> BilledTxReference & read buyer local cache for Billed Till / Outstanding
       const map = new Map<string, BilledTxReference>();
       const outstandingMap: Record<string, number> = {};
       const localBilledTill: Record<string, string> = { ...billedTillMap };
@@ -255,21 +272,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
       setPaidTillByBuyerId(paidMap);
       setBilledTillByBuyerId(localBilledTill);
       setPrevOutstandingByBuyerId(outstandingMap);
-      setBuyerConfigs(
-        uniqueBuyers.map((buyer) => {
-          const bId = getPermanentBuyerId(buyer);
-          const ov = seededConfig.overrides[bId];
-          const p = ov || seededConfig.defaultPeriod;
-          return {
-            buyer,
-            selected: true,
-            fromMonth: p.fromMonth,
-            fromYear: p.fromYear,
-            toMonth: p.toMonth,
-            toYear: p.toYear,
-          };
-        })
-      );
+      setBuyerNames(uniqueBuyers);
       setLoading(false);
     };
 
@@ -304,17 +307,47 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
     return Array.from(set).sort();
   }, [availableMonths, bulkConfig.defaultPeriod]);
 
+  const latestGlobalMonthYear = useMemo(
+    () =>
+      globalDateRange.hasTransactions
+        ? { month: globalDateRange.maxMonth, year: globalDateRange.maxYear }
+        : null,
+    [globalDateRange]
+  );
+
+  // Resolve each buyer's period via the 4-tier priority hierarchy
   const buyerPartitions = useMemo(() => {
-    return buyerConfigs.map((cfg) => {
-      const buyerId = getPermanentBuyerId(cfg.buyer);
-      const hasOverride = Boolean(bulkConfig.overrides[buyerId]);
-      const isCustom = hasOverride && !periodsEqual(cfg, bulkConfig.defaultPeriod);
+    return buyerNames.map((buyer) => {
+      const buyerId = getPermanentBuyerId(buyer);
+      const draft = manualDrafts[buyerId] || null;
+      const resolved = resolveBuyerProposedPeriod({
+        buyerId,
+        config: bulkConfig,
+        manualDraft: draft,
+        latestAvailableTxMonth: latestGlobalMonthYear,
+      });
+
+      const isAnnualPending = resolved.isStrictAnnual && !resolved.isAnnualComplete;
+      // Strict annual pending buyers are excluded by default unless explicitly checked via manualDraft.includeIncompleteAnnual
+      const selected = draft
+        ? draft.selected
+        : isAnnualPending
+        ? false
+        : true;
+
+      const cfg: BuyerCrossCyclePeriodConfig = {
+        buyer,
+        selected,
+        ...resolved.period,
+      };
+
       const paidTill = paidTillByBuyerId[buyerId] || '';
       const billedTill = billedTillByBuyerId[buyerId] || '';
       const suggestedStart = suggestNextMonthAfterPaidTill(paidTill);
+
       const part = partitionBuyerPeriodTransactions({
         allTransactions,
-        buyerName: cfg.buyer,
+        buyerName: buyer,
         fromMonth: cfg.fromMonth,
         fromYear: cfg.fromYear,
         toMonth: cfg.toMonth,
@@ -324,10 +357,12 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
         commissionRate,
         fixedRate,
       });
+
       return {
         cfg,
         buyerId,
-        isCustom,
+        resolved,
+        isAnnualPending,
         paidTill,
         billedTill,
         suggestedStart,
@@ -335,9 +370,10 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
       };
     });
   }, [
-    buyerConfigs,
-    bulkConfig.overrides,
-    bulkConfig.defaultPeriod,
+    buyerNames,
+    manualDrafts,
+    bulkConfig,
+    latestGlobalMonthYear,
     paidTillByBuyerId,
     billedTillByBuyerId,
     allTransactions,
@@ -351,8 +387,16 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
     const q = searchTerm.trim().toLowerCase();
     return buyerPartitions.filter((item) => {
       if (q && !item.cfg.buyer.toLowerCase().includes(q)) return false;
-      if (periodFilter === 'default' && item.isCustom) return false;
-      if (periodFilter === 'custom' && !item.isCustom) return false;
+      if (periodFilter === 'global_default' && item.resolved.source !== 'global_default') return false;
+      if (periodFilter === 'one_time_correction' && !item.resolved.isOneTimeCorrection) return false;
+      if (
+        periodFilter === 'custom_policy' &&
+        item.resolved.source !== 'saved_policy' &&
+        item.resolved.source !== 'manual_selection'
+      ) {
+        return false;
+      }
+      if (periodFilter === 'annual_pending' && !item.isAnnualPending) return false;
       if (periodFilter === 'out_of_range' && !item.part.outOfRangeWarning) return false;
       if (periodFilter === 'already_billed' && item.part.alreadyBilledRows.length === 0) return false;
       return true;
@@ -372,31 +416,45 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
     [buyerPartitions, operationMode]
   );
 
-  // Update a single buyer's period & persist override
-  const updateSingleBuyerPeriod = (buyerName: string, nextRange: BillingPeriodRange) => {
-    const buyerId = getPermanentBuyerId(buyerName);
-    setBuyerConfigs((prev) =>
-      prev.map((b) => (b.buyer === buyerName ? { ...b, ...nextRange } : b))
-    );
-    const nextOverrides = { ...bulkConfig.overrides };
-    if (periodsEqual(nextRange, bulkConfig.defaultPeriod)) {
-      delete nextOverrides[buyerId];
-    } else {
-      nextOverrides[buyerId] = {
-        buyerId,
-        buyerName,
-        ...nextRange,
-        updatedAt: new Date().toISOString(),
-      };
+  // Toggle selection for a single buyer (warns if incomplete strict annual)
+  const toggleBuyerSelection = (item: (typeof buyerPartitions)[number], checked: boolean) => {
+    if (checked && item.isAnnualPending) {
+      setBusyMessage(
+        `Warning: ${item.cfg.buyer} has an incomplete Strict Annual policy (Next due: ${item.resolved.nextDueLabel || 'Pending'}). Included manually as early override.`
+      );
     }
-    persistBulkConfig({
-      ...bulkConfig,
-      overrides: nextOverrides,
-      updatedAt: new Date().toISOString(),
-    });
+    const nextDrafts = {
+      ...manualDrafts,
+      [item.buyerId]: {
+        buyerId: item.buyerId,
+        selected: checked,
+        includeIncompleteAnnual: item.isAnnualPending ? checked : undefined,
+        fromMonth: item.cfg.fromMonth,
+        fromYear: item.cfg.fromYear,
+        toMonth: item.cfg.toMonth,
+        toYear: item.cfg.toYear,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    persistManualDrafts(nextDrafts);
   };
 
-  // Apply Common Period to all selected buyers
+  // Manual period edit during current generation operation (Priority 1 — does not overwrite permanent policy)
+  const updateSingleBuyerPeriod = (item: (typeof buyerPartitions)[number], nextRange: BillingPeriodRange) => {
+    const nextDrafts = {
+      ...manualDrafts,
+      [item.buyerId]: {
+        buyerId: item.buyerId,
+        selected: item.cfg.selected,
+        includeIncompleteAnnual: item.isAnnualPending ? item.cfg.selected : undefined,
+        ...nextRange,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    persistManualDrafts(nextDrafts);
+  };
+
+  // Apply Common Period to all selected buyers (as manual draft for current operation)
   const applyCommonPeriodToSelected = () => {
     const targetRange: BillingPeriodRange = {
       fromMonth: commonFromMonth,
@@ -404,38 +462,27 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
       toMonth: commonToMonth,
       toYear: commonToYear,
     };
-    const nextOverrides = { ...bulkConfig.overrides };
-    setBuyerConfigs((prev) =>
-      prev.map((cfg) => {
-        if (!cfg.selected) return cfg;
-        const buyerId = getPermanentBuyerId(cfg.buyer);
-        if (periodsEqual(targetRange, bulkConfig.defaultPeriod)) {
-          delete nextOverrides[buyerId];
-        } else {
-          nextOverrides[buyerId] = {
-            buyerId,
-            buyerName: cfg.buyer,
-            ...targetRange,
-            updatedAt: new Date().toISOString(),
-          };
-        }
-        return { ...cfg, ...targetRange };
-      })
-    );
-    persistBulkConfig({
-      ...bulkConfig,
-      overrides: nextOverrides,
-      updatedAt: new Date().toISOString(),
+    const nextDrafts = { ...manualDrafts };
+    buyerPartitions.forEach((item) => {
+      if (!item.cfg.selected) return;
+      nextDrafts[item.buyerId] = {
+        buyerId: item.buyerId,
+        selected: true,
+        includeIncompleteAnnual: item.isAnnualPending ? true : undefined,
+        ...targetRange,
+        updatedAt: new Date().toISOString(),
+      };
     });
+    persistManualDrafts(nextDrafts);
     setBusyMessage(
       `Applied ${formatMonthYearShort(targetRange.fromMonth, targetRange.fromYear)} – ${formatMonthYearShort(
         targetRange.toMonth,
         targetRange.toYear
-      )} to selected buyers.`
+      )} to selected buyers (saved to draft).`
     );
   };
 
-  // Save Common Period as the new Global Default and apply to all non-custom buyers
+  // Save Common Period as the new Global Default
   const saveAsGlobalDefault = () => {
     const nextDefault: BillingPeriodRange = {
       fromMonth: commonFromMonth,
@@ -443,13 +490,6 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
       toMonth: commonToMonth,
       toYear: commonToYear,
     };
-    setBuyerConfigs((prev) =>
-      prev.map((cfg) => {
-        const buyerId = getPermanentBuyerId(cfg.buyer);
-        if (bulkConfig.overrides[buyerId]) return cfg;
-        return { ...cfg, ...nextDefault };
-      })
-    );
     persistBulkConfig({
       ...bulkConfig,
       defaultPeriod: nextDefault,
@@ -459,38 +499,26 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
       `Saved ${formatMonthYearShort(nextDefault.fromMonth, nextDefault.fromYear)} – ${formatMonthYearShort(
         nextDefault.toMonth,
         nextDefault.toYear
-      )} as global default period.`
+      )} as Global Default Period.`
     );
   };
 
-  // Reset selected buyers' overrides back to Global Default
+  // Reset selected buyers' manual drafts & active overrides back to policy/Global Default
   const resetSelectedToDefault = () => {
-    const nextOverrides = { ...bulkConfig.overrides };
-    let resetCount = 0;
-    setBuyerConfigs((prev) =>
-      prev.map((cfg) => {
-        if (!cfg.selected) return cfg;
-        const buyerId = getPermanentBuyerId(cfg.buyer);
-        if (nextOverrides[buyerId]) {
-          delete nextOverrides[buyerId];
-          resetCount++;
-        }
-        return { ...cfg, ...bulkConfig.defaultPeriod };
-      })
-    );
-    persistBulkConfig({
-      ...bulkConfig,
-      overrides: nextOverrides,
-      updatedAt: new Date().toISOString(),
+    const nextDrafts = { ...manualDrafts };
+    let count = 0;
+    buyerPartitions.forEach((item) => {
+      if (!item.cfg.selected) return;
+      if (nextDrafts[item.buyerId]) {
+        delete nextDrafts[item.buyerId];
+        count++;
+      }
     });
-    setBusyMessage(`Reset ${resetCount} buyer override(s) to default (${formatMonthYearShort(bulkConfig.defaultPeriod.fromMonth, bulkConfig.defaultPeriod.fromYear)} – ${formatMonthYearShort(bulkConfig.defaultPeriod.toMonth, bulkConfig.defaultPeriod.toYear)}).`);
+    persistManualDrafts(nextDrafts);
+    setBusyMessage(`Cleared ${count} manual draft selection(s); buyers reverted to saved policy / Global Default.`);
   };
 
-  // Apply optional shortcut (3m, 4m, 6m, 12m, till_latest)
   const applyPeriodShortcut = (shortcut: PeriodShortcutType) => {
-    const latest = globalDateRange.hasTransactions
-      ? { month: globalDateRange.maxMonth, year: globalDateRange.maxYear }
-      : null;
     const next = computeShortcutPeriod(
       shortcut,
       {
@@ -499,7 +527,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
         toMonth: commonToMonth,
         toYear: commonToYear,
       },
-      latest
+      latestGlobalMonthYear
     );
     setCommonFromMonth(next.fromMonth);
     setCommonFromYear(next.fromYear);
@@ -561,13 +589,13 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
 
   const maybeFinalizeNewBillForBuyer = async (
     entry: (typeof selectedEntries)[number],
-    billNo: number
+    billNo: number,
+    runningConfigRef: { current: BulkBillingConfig }
   ) => {
     if (!finalizeNewBills || operationMode !== 'unbilled_only' || entry.part.unbilledRows.length === 0) {
       return;
     }
-    const { cfg, part } = entry;
-    const buyerId = getPermanentBuyerId(part.buyer);
+    const { cfg, buyerId, part } = entry;
     const startDate = `${cfg.fromYear}-${String(cfg.fromMonth).padStart(2, '0')}-01`;
     const endDay = new Date(cfg.toYear, cfg.toMonth, 0).getDate();
     const endDate = `${cfg.toYear}-${String(cfg.toMonth).padStart(2, '0')}-${String(endDay).padStart(2, '0')}`;
@@ -651,6 +679,8 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
       rowsSnapshot: builtRows.map((r) => ({ ...r, buyer: r.buyer || part.buyer, miller: r.miller || '' })),
     };
 
+    const verifiedBilledTill = `${MONTH_NAMES[cfg.toMonth - 1]} ${cfg.toYear}`;
+
     if (typeof window !== 'undefined') {
       const lsKey = `brokerage_v2_buyer_${buyerId}`;
       try {
@@ -669,6 +699,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
         if (!state.ledger.some((e) => e.id === ledgerEntry.id)) {
           state.cycles = [...state.cycles, newCycle];
           state.bills[billId] = newBill;
+          state.billedTill = verifiedBilledTill;
           state.ledger = recomputeLedgerRunningBalances([...state.ledger, ledgerEntry]);
           localStorage.setItem(lsKey, JSON.stringify(state));
         }
@@ -677,7 +708,13 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
 
     if (isFirebaseConfigured()) {
       await createBuyerCycleAndBillAtomically(buyerId, part.buyer, newCycle, newBill, ledgerEntry);
+      await saveBuyerBilledTillToFirestore(buyerId, part.buyer, verifiedBilledTill);
     }
+
+    setBilledTillByBuyerId((prev) => ({ ...prev, [buyerId]: verifiedBilledTill }));
+
+    // Mark active one-time override as completed so it does not auto-apply to future cycles
+    runningConfigRef.current = markOneTimeOverrideCompleted(runningConfigRef.current, buyerId);
   };
 
   const handlePreviewSingleBuyer = async (entry: (typeof buyerPartitions)[number], billNo: number) => {
@@ -693,44 +730,50 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
     const blob = doc.output('blob');
     const url = URL.createObjectURL(blob);
     if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl);
-    setPreviewTitle(`${entry.cfg.buyer} — ${entry.part.periodLabel} (Preview Only)`);
+    setPreviewTitle(`${entry.cfg.buyer} — ${entry.part.periodLabel} (Preview Only · No Ledger Debit)`);
     setPreviewPdfUrl(url);
   };
 
   const handleGenerateIndividual = async () => {
     if (selectedEntries.length === 0) return;
     setBusyMessage(`Generating ${selectedEntries.length} individual PDFs...`);
+    const cfgRef = { current: bulkConfig };
     for (let i = 0; i < selectedEntries.length; i++) {
       const entry = selectedEntries[i];
       const billNo = i + 1;
       const doc = await buildBuyerBillPdfDoc(entry, billNo);
       doc.save(buildBuyerPdfFilename(billNo, entry.part.buyer, entry.part.shortLabel));
-      await maybeFinalizeNewBillForBuyer(entry, billNo);
+      await maybeFinalizeNewBillForBuyer(entry, billNo, cfgRef);
       await new Promise((r) => setTimeout(r, 150));
     }
+    if (cfgRef.current !== bulkConfig) persistBulkConfig(cfgRef.current);
     setBusyMessage(`Generated ${selectedEntries.length} individual PDFs.`);
   };
 
   const buildCombinedDoc = async (allowFinalize: boolean): Promise<jsPDF | null> => {
     if (selectedEntries.length === 0) return null;
     let combinedDoc: jsPDF | undefined;
+    const cfgRef = { current: bulkConfig };
     for (let i = 0; i < selectedEntries.length; i++) {
       const entry = selectedEntries[i];
       const billNo = i + 1;
       combinedDoc = await buildBuyerBillPdfDoc(entry, billNo, combinedDoc);
       if (allowFinalize) {
-        await maybeFinalizeNewBillForBuyer(entry, billNo);
+        await maybeFinalizeNewBillForBuyer(entry, billNo, cfgRef);
       }
+    }
+    if (allowFinalize && cfgRef.current !== bulkConfig) {
+      persistBulkConfig(cfgRef.current);
     }
     return combinedDoc || null;
   };
 
   const handleDownloadMerged = async () => {
-    setBusyMessage('Building merged PDF...');
+    setBusyMessage('Building combined PDF...');
     const doc = await buildCombinedDoc(true);
     if (!doc) return;
-    doc.save(`Merged_Brokerage_Bills_${selectedEntries.length}_Buyers.pdf`);
-    setBusyMessage(`Downloaded merged PDF (${selectedEntries.length} buyers).`);
+    doc.save(`Combined_Brokerage_Bills_${selectedEntries.length}_Buyers.pdf`);
+    setBusyMessage(`Downloaded combined PDF (${selectedEntries.length} buyers).`);
   };
 
   const handlePreviewCombined = async () => {
@@ -740,7 +783,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
     const blob = doc.output('blob');
     const url = URL.createObjectURL(blob);
     if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl);
-    setPreviewTitle(`Combined Brokerage PDF Preview (${selectedEntries.length} Buyers)`);
+    setPreviewTitle(`Combined Brokerage PDF Preview (${selectedEntries.length} Buyers · Read-Only)`);
     setPreviewPdfUrl(url);
     setBusyMessage('');
   };
@@ -764,6 +807,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
     if (selectedEntries.length === 0) return;
     setBusyMessage(`Packaging ${selectedEntries.length} PDFs into ZIP...`);
     const files: Array<{ name: string; data: Uint8Array }> = [];
+    const cfgRef = { current: bulkConfig };
     for (let i = 0; i < selectedEntries.length; i++) {
       const entry = selectedEntries[i];
       const billNo = i + 1;
@@ -773,8 +817,9 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
         name: buildBuyerPdfFilename(billNo, entry.part.buyer, entry.part.shortLabel),
         data: new Uint8Array(buf),
       });
-      await maybeFinalizeNewBillForBuyer(entry, billNo);
+      await maybeFinalizeNewBillForBuyer(entry, billNo, cfgRef);
     }
+    if (cfgRef.current !== bulkConfig) persistBulkConfig(cfgRef.current);
     const zipBlob = createZipBlob(files);
     const url = URL.createObjectURL(zipBlob);
     const a = document.createElement('a');
@@ -785,7 +830,9 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
     setBusyMessage(`Downloaded ZIP with ${files.length} PDFs.`);
   };
 
-  const customCount = buyerPartitions.filter((b) => b.isCustom).length;
+  const oneTimeCount = buyerPartitions.filter((b) => b.resolved.isOneTimeCorrection).length;
+  const annualPendingCount = buyerPartitions.filter((b) => b.isAnnualPending).length;
+
   const reviewTotals = useMemo(() => {
     return selectedEntries.reduce(
       (acc, { part }) => {
@@ -822,7 +869,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
           border: '1px solid rgba(59, 130, 246, 0.45)',
           borderRadius: '12px',
           width: '100%',
-          maxWidth: '1280px',
+          maxWidth: '1340px',
           maxHeight: '94vh',
           display: 'flex',
           flexDirection: 'column',
@@ -847,8 +894,8 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
               🔀 Flexible Buyer-Wise Billing Periods &amp; Bulk Brokerage Printing
             </h3>
             <span style={{ fontSize: '11.5px', color: '#94a3b8' }}>
-              Default: <strong>{formatMonthYearShort(bulkConfig.defaultPeriod.fromMonth, bulkConfig.defaultPeriod.fromYear)} – {formatMonthYearShort(bulkConfig.defaultPeriod.toMonth, bulkConfig.defaultPeriod.toYear)}</strong>
-              {' '}· {buyerConfigs.length} buyers ({customCount} custom overrides) · {allTransactions.length} deduplicated txns across {cycles.length} cycles
+              Global Default: <strong>{formatMonthYearShort(bulkConfig.defaultPeriod.fromMonth, bulkConfig.defaultPeriod.fromYear)} – {formatMonthYearShort(bulkConfig.defaultPeriod.toMonth, bulkConfig.defaultPeriod.toYear)}</strong>
+              {' '}· {buyerNames.length} buyers · {oneTimeCount} one-time corrections · {annualPendingCount} annual pending · {allTransactions.length} deduplicated txns
             </span>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
@@ -895,7 +942,6 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
             gap: '0.55rem',
           }}
         >
-          {/* Row 1: Common Period + Shortcuts + Save Default */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
               <span style={{ color: '#93c5fd', fontWeight: 600 }}>Common / Default Period:</span>
@@ -915,15 +961,14 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
               <button type="button" onClick={applyCommonPeriodToSelected} style={{ padding: '5px 10px', borderRadius: '5px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
                 Apply to Selected
               </button>
-              <button type="button" onClick={saveAsGlobalDefault} style={{ padding: '5px 10px', borderRadius: '5px', background: '#0f766e', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }} title="Save this period as the editable global default for future brokerage generation">
-                Set as Default
+              <button type="button" onClick={saveAsGlobalDefault} style={{ padding: '5px 10px', borderRadius: '5px', background: '#0f766e', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+                Apply Global Default
               </button>
               <button type="button" onClick={resetSelectedToDefault} style={{ padding: '5px 10px', borderRadius: '5px', background: '#334155', color: '#e2e8f0', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
-                Reset Selected to Default
+                Reset Selected
               </button>
             </div>
 
-            {/* Optional Period Shortcuts */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
               <span style={{ color: '#94a3b8', fontSize: '11px' }}>Shortcuts:</span>
               {(
@@ -931,7 +976,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                   ['3m', '3 Mo'],
                   ['4m', '4 Mo'],
                   ['6m', '6 Mo'],
-                  ['12m', '12 Mo'],
+                  ['12m', 'Annual (12m)'],
                   ['till_latest', 'Till Latest'],
                 ] as Array<[PeriodShortcutType, string]>
               ).map(([key, label]) => (
@@ -955,7 +1000,6 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
             </div>
           </div>
 
-          {/* Row 2: Search + Filter + Quick Months + Operation Mode */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
               <input
@@ -971,21 +1015,52 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                 style={{ padding: '4px 8px', borderRadius: '5px', background: '#1e293b', color: '#fff', border: '1px solid #334155' }}
               >
                 <option value="all">All Buyers ({buyerPartitions.length})</option>
-                <option value="default">Default Period ({buyerPartitions.length - customCount})</option>
-                <option value="custom">Custom Period ({customCount})</option>
+                <option value="global_default">Global Default</option>
+                <option value="one_time_correction">One-Time Corrections ({oneTimeCount})</option>
+                <option value="custom_policy">Saved / Manual Policy</option>
+                <option value="annual_pending">Annual Billing Pending ({annualPendingCount})</option>
                 <option value="out_of_range">Out-of-Range Warnings</option>
                 <option value="already_billed">Has Previously Billed</option>
               </select>
               <button
                 type="button"
-                onClick={() => setBuyerConfigs((prev) => prev.map((b) => ({ ...b, selected: true })))}
+                onClick={() => {
+                  const next = { ...manualDrafts };
+                  buyerPartitions.forEach((item) => {
+                    next[item.buyerId] = {
+                      buyerId: item.buyerId,
+                      selected: true,
+                      includeIncompleteAnnual: item.isAnnualPending ? true : undefined,
+                      fromMonth: item.cfg.fromMonth,
+                      fromYear: item.cfg.fromYear,
+                      toMonth: item.cfg.toMonth,
+                      toYear: item.cfg.toYear,
+                      updatedAt: new Date().toISOString(),
+                    };
+                  });
+                  persistManualDrafts(next);
+                }}
                 style={{ padding: '4px 8px', borderRadius: '4px', background: '#1e293b', color: '#93c5fd', border: '1px solid #334155', cursor: 'pointer', fontSize: '11px' }}
               >
                 Select All
               </button>
               <button
                 type="button"
-                onClick={() => setBuyerConfigs((prev) => prev.map((b) => ({ ...b, selected: false })))}
+                onClick={() => {
+                  const next = { ...manualDrafts };
+                  buyerPartitions.forEach((item) => {
+                    next[item.buyerId] = {
+                      buyerId: item.buyerId,
+                      selected: false,
+                      fromMonth: item.cfg.fromMonth,
+                      fromYear: item.cfg.fromYear,
+                      toMonth: item.cfg.toMonth,
+                      toYear: item.cfg.toYear,
+                      updatedAt: new Date().toISOString(),
+                    };
+                  });
+                  persistManualDrafts(next);
+                }}
                 style={{ padding: '4px 8px', borderRadius: '4px', background: '#1e293b', color: '#cbd5e1', border: '1px solid #334155', cursor: 'pointer', fontSize: '11px' }}
               >
                 Deselect All
@@ -1010,7 +1085,6 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
             </div>
           </div>
 
-          {/* Quick Month Checkboxes */}
           {availableMonths.length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center', fontSize: '11px' }}>
               <span style={{ color: '#94a3b8' }}>Available Months:</span>
@@ -1036,7 +1110,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
           )}
         </div>
 
-        {/* Body: Either Review Panel or Buyer Selection Table */}
+        {/* Body */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '0.75rem 1.25rem' }}>
           {loading ? (
             <div>Loading cross-cycle transactions, Paid Till &amp; Billed Till from Firestore...</div>
@@ -1044,13 +1118,13 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
                 <h4 style={{ margin: 0, color: '#fbbf24' }}>
-                  Brokerage Calculation Review — {selectedEntries.length} Selected Buyer(s)
+                  Brokerage Calculation &amp; Correction Review — {selectedEntries.length} Selected Buyer(s)
                 </h4>
                 <span style={{ fontSize: '11.5px', color: '#94a3b8' }}>
                   Total Qty: <strong>{reviewTotals.qty.toFixed(2)}</strong> · Brokerage: <strong>₹{reviewTotals.comm.toFixed(2)}</strong> · GST: <strong>₹{reviewTotals.gst.toFixed(2)}</strong> · Total Payable: <strong style={{ color: '#34d399' }}>₹{reviewTotals.payable.toFixed(2)}</strong>
                   {reviewTotals.billedOverlap > 0 && (
                     <span style={{ color: '#fbbf24', marginLeft: '10px' }}>
-                      ⚠ {reviewTotals.billedOverlap} previously billed txns detected
+                      ⚠ {reviewTotals.billedOverlap} previously billed txns detected (excluded from new debit)
                     </span>
                   )}
                 </span>
@@ -1060,16 +1134,17 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                   <tr style={{ background: '#1e293b', color: '#94a3b8', textAlign: 'left' }}>
                     <th style={{ padding: '6px' }}>Buyer Name</th>
                     <th style={{ padding: '6px' }}>Selected Period</th>
+                    <th style={{ padding: '6px' }}>Rule / Policy</th>
                     <th style={{ padding: '6px', textAlign: 'right' }}>Total Qty</th>
-                    <th style={{ padding: '6px', textAlign: 'right' }}>Brokerage</th>
+                    <th style={{ padding: '6px', textAlign: 'right' }}>New Brokerage</th>
                     <th style={{ padding: '6px', textAlign: 'right' }}>GST (18%)</th>
                     <th style={{ padding: '6px', textAlign: 'right' }}>Total Payable</th>
-                    <th style={{ padding: '6px', textAlign: 'right' }}>Prev Outstanding</th>
-                    <th style={{ padding: '6px' }}>Already Billed Txns</th>
+                    <th style={{ padding: '6px', textAlign: 'right' }}>Prev Unpaid</th>
+                    <th style={{ padding: '6px' }}>Previously Billed Txns</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedEntries.map(({ cfg, buyerId, part }) => {
+                  {selectedEntries.map(({ cfg, buyerId, resolved, part }) => {
                     const qty = operationMode === 'unbilled_only' ? part.unbilledQty : part.totalQty;
                     const comm = operationMode === 'unbilled_only' ? part.unbilledBrokerage : part.totalBrokerage;
                     const gst = showGstInPdf ? Math.round(comm * 0.18 * 100) / 100 : 0;
@@ -1080,6 +1155,9 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                       <tr key={cfg.buyer} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                         <td style={{ padding: '5px 6px', fontWeight: 600 }}>{cfg.buyer}</td>
                         <td style={{ padding: '5px 6px' }}>{part.periodLabel} ({part.monthsCount}m)</td>
+                        <td style={{ padding: '5px 6px', color: resolved.isOneTimeCorrection ? '#fbbf24' : '#93c5fd' }}>
+                          {resolved.ruleLabel}
+                        </td>
                         <td style={{ padding: '5px 6px', textAlign: 'right' }}>{qty.toFixed(2)}</td>
                         <td style={{ padding: '5px 6px', textAlign: 'right' }}>₹{comm.toFixed(2)}</td>
                         <td style={{ padding: '5px 6px', textAlign: 'right' }}>₹{gst.toFixed(2)}</td>
@@ -1101,49 +1179,41 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
               <thead>
                 <tr style={{ background: '#1e293b', color: '#94a3b8', textAlign: 'left', position: 'sticky', top: 0, zIndex: 2 }}>
                   <th style={{ padding: '6px' }}>Select</th>
-                  <th style={{ padding: '6px' }}>Buyer Name</th>
+                  <th style={{ padding: '6px' }}>Buyer</th>
                   <th style={{ padding: '6px' }}>Paid Till</th>
                   <th style={{ padding: '6px' }}>Billed Till</th>
                   <th style={{ padding: '6px' }}>Bill From</th>
                   <th style={{ padding: '6px' }}>Bill Till</th>
-                  <th style={{ padding: '6px', textAlign: 'right' }}>Total Quantity</th>
+                  <th style={{ padding: '6px' }}>Billing Policy</th>
+                  <th style={{ padding: '6px', textAlign: 'right' }}>Quantity</th>
                   <th style={{ padding: '6px', textAlign: 'right' }}>Brokerage Amount</th>
                   <th style={{ padding: '6px' }}>Status</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredBuyerPartitions.map((item, idx) => {
-                  const { cfg, isCustom, paidTill, billedTill, suggestedStart, part } = item;
+                  const { cfg, resolved, isAnnualPending, paidTill, billedTill, suggestedStart, part } = item;
                   const qty = operationMode === 'unbilled_only' ? part.unbilledQty : part.totalQty;
                   const comm = operationMode === 'unbilled_only' ? part.unbilledBrokerage : part.totalBrokerage;
                   return (
-                    <tr key={cfg.buyer} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                    <tr
+                      key={cfg.buyer}
+                      style={{
+                        borderBottom: '1px solid rgba(255,255,255,0.06)',
+                        background: resolved.isOneTimeCorrection ? 'rgba(245, 158, 11, 0.05)' : undefined,
+                      }}
+                    >
                       <td style={{ padding: '5px 6px' }}>
                         <input
                           type="checkbox"
                           checked={cfg.selected}
-                          onChange={(e) =>
-                            setBuyerConfigs((prev) =>
-                              prev.map((b) => (b.buyer === cfg.buyer ? { ...b, selected: e.target.checked } : b))
-                            )
-                          }
+                          onChange={(e) => toggleBuyerSelection(item, e.target.checked)}
                         />
                       </td>
                       <td style={{ padding: '5px 6px' }}>
-                        <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                          <span>{cfg.buyer}</span>
-                          {isCustom ? (
-                            <span style={{ fontSize: '10px', padding: '1px 5px', borderRadius: '4px', background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24' }}>
-                              Custom ({part.monthsCount}m)
-                            </span>
-                          ) : (
-                            <span style={{ fontSize: '10px', padding: '1px 5px', borderRadius: '4px', background: 'rgba(59, 130, 246, 0.16)', color: '#93c5fd' }}>
-                              Default ({part.monthsCount}m)
-                            </span>
-                          )}
-                        </div>
+                        <div style={{ fontWeight: 600 }}>{cfg.buyer}</div>
                         <div style={{ fontSize: '10.5px', color: '#94a3b8' }}>
-                          Avail: {part.availableRangeLabel}
+                          Avail: {part.availableRangeLabel} · {part.monthsCount}m
                           {part.outOfRangeWarning && (
                             <span style={{ color: '#f87171', marginLeft: '6px' }}>⚠ {part.outOfRangeWarning}</span>
                           )}
@@ -1155,7 +1225,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                           <button
                             type="button"
                             onClick={() =>
-                              updateSingleBuyerPeriod(cfg.buyer, {
+                              updateSingleBuyerPeriod(item, {
                                 fromMonth: suggestedStart.month,
                                 fromYear: suggestedStart.year,
                                 toMonth: cfg.toMonth,
@@ -1172,7 +1242,6 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                               borderRadius: '3px',
                               cursor: 'pointer',
                             }}
-                            title="Advisory start month after Paid Till"
                           >
                             Start {formatMonthYearShort(suggestedStart.month, suggestedStart.year)}
                           </button>
@@ -1186,7 +1255,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                           <select
                             value={cfg.fromMonth}
                             onChange={(e) =>
-                              updateSingleBuyerPeriod(cfg.buyer, {
+                              updateSingleBuyerPeriod(item, {
                                 fromMonth: Number(e.target.value),
                                 fromYear: cfg.fromYear,
                                 toMonth: cfg.toMonth,
@@ -1200,7 +1269,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                           <select
                             value={cfg.fromYear}
                             onChange={(e) =>
-                              updateSingleBuyerPeriod(cfg.buyer, {
+                              updateSingleBuyerPeriod(item, {
                                 fromMonth: cfg.fromMonth,
                                 fromYear: Number(e.target.value),
                                 toMonth: cfg.toMonth,
@@ -1218,7 +1287,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                           <select
                             value={cfg.toMonth}
                             onChange={(e) =>
-                              updateSingleBuyerPeriod(cfg.buyer, {
+                              updateSingleBuyerPeriod(item, {
                                 fromMonth: cfg.fromMonth,
                                 fromYear: cfg.fromYear,
                                 toMonth: Number(e.target.value),
@@ -1232,7 +1301,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                           <select
                             value={cfg.toYear}
                             onChange={(e) =>
-                              updateSingleBuyerPeriod(cfg.buyer, {
+                              updateSingleBuyerPeriod(item, {
                                 fromMonth: cfg.fromMonth,
                                 fromYear: cfg.fromYear,
                                 toMonth: cfg.toMonth,
@@ -1245,12 +1314,57 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                           </select>
                         </div>
                       </td>
+                      <td style={{ padding: '5px 6px' }}>
+                        <span
+                          style={{
+                            fontSize: '10.5px',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            background: resolved.isOneTimeCorrection
+                              ? 'rgba(245, 158, 11, 0.22)'
+                              : resolved.source === 'manual_selection'
+                              ? 'rgba(168, 85, 247, 0.22)'
+                              : resolved.source === 'saved_policy'
+                              ? 'rgba(16, 185, 129, 0.2)'
+                              : 'rgba(59, 130, 246, 0.16)',
+                            color: resolved.isOneTimeCorrection
+                              ? '#fbbf24'
+                              : resolved.source === 'manual_selection'
+                              ? '#d8b4fe'
+                              : resolved.source === 'saved_policy'
+                              ? '#6ee7b7'
+                              : '#93c5fd',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {resolved.ruleLabel}
+                        </span>
+                        {resolved.nextDueLabel && (
+                          <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '2px' }}>
+                            Next due: {resolved.nextDueLabel}
+                          </div>
+                        )}
+                      </td>
                       <td style={{ padding: '5px 6px', textAlign: 'right' }}>{qty.toFixed(2)}</td>
                       <td style={{ padding: '5px 6px', textAlign: 'right', color: '#fbbf24', fontWeight: 700 }}>₹{comm.toFixed(2)}</td>
                       <td style={{ padding: '5px 6px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span style={{ color: part.alreadyBilledRows.length > 0 ? '#fbbf24' : '#34d399' }}>
-                            {part.statusLabel}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span
+                            style={{
+                              color: isAnnualPending
+                                ? '#f59e0b'
+                                : part.alreadyBilledRows.length > 0
+                                ? '#fbbf24'
+                                : '#34d399',
+                            }}
+                          >
+                            {isAnnualPending
+                              ? cfg.selected
+                                ? 'Manual Early Override'
+                                : 'Annual Billing Pending'
+                              : part.outOfRangeWarning && part.unbilledRows.length === 0
+                              ? 'Incomplete Txn Period'
+                              : part.statusLabel}
                           </span>
                           <button
                             type="button"
