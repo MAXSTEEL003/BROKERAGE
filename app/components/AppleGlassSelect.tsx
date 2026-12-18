@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface AppleGlassOption {
   value: string;
@@ -30,7 +31,14 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number }>({
+    top: 0,
+    left: 0,
+    width: 220,
+  });
+
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedOption = useMemo(
@@ -46,36 +54,167 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
     return options.filter((o) => o.label.toLowerCase().includes(q));
   }, [options, query]);
 
+  const updatePosition = () => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const maxW = Math.min(380, window.innerWidth - 24);
+    const width = Math.max(rect.width, 180);
+    const clampedLeft = Math.min(rect.left, window.innerWidth - Math.min(width, maxW) - 12);
+    setMenuPos({
+      top: rect.bottom + 6,
+      left: Math.max(12, clampedLeft),
+      width: rect.width,
+    });
+  };
+
   useEffect(() => {
     if (!open) {
       setQuery('');
       return;
     }
+    updatePosition();
+
     const onDocMouseDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        triggerRef.current &&
+        !triggerRef.current.contains(target) &&
+        menuRef.current &&
+        !menuRef.current.contains(target)
+      ) {
         setOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
+    const onScrollOrResize = () => updatePosition();
+
     document.addEventListener('mousedown', onDocMouseDown);
     document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+
     if (showSearch) {
       setTimeout(() => searchInputRef.current?.focus(), 20);
     }
+
     return () => {
       document.removeEventListener('mousedown', onDocMouseDown);
       document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
     };
   }, [open, showSearch]);
 
+  const menuNode =
+    open && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            className="liquid-modal-enter"
+            style={{
+              position: 'fixed',
+              top: menuPos.top,
+              left: menuPos.left,
+              minWidth: menuPos.width,
+              width: 'max-content',
+              maxWidth: '380px',
+              zIndex: 9999,
+              borderRadius: '16px',
+              padding: '6px',
+              background: 'rgba(16, 22, 36, 0.94)',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 50px -8px rgba(0, 0, 0, 0.85)',
+              backdropFilter: 'blur(24px) saturate(170%)',
+              WebkitBackdropFilter: 'blur(24px) saturate(170%)',
+            }}
+          >
+            {showSearch && (
+              <div style={{ padding: '2px 2px 6px' }}>
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search..."
+                  style={{
+                    width: '100%',
+                    padding: '6px 12px',
+                    borderRadius: '9999px',
+                    border: '1px solid rgba(255, 255, 255, 0.18)',
+                    background: 'rgba(255, 255, 255, 0.08)',
+                    color: '#f5f5f7',
+                    fontSize: '12px',
+                    outline: 'none',
+                  }}
+                />
+              </div>
+            )}
+
+            <div style={{ maxHeight: '260px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              {filteredOptions.length === 0 ? (
+                <div style={{ padding: '8px 12px', fontSize: '12px', color: '#94a3b8' }}>
+                  No matches
+                </div>
+              ) : (
+                filteredOptions.map((opt) => {
+                  const isSelected = opt.value === value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        onChange(opt.value);
+                        setOpen(false);
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        width: '100%',
+                        padding: '7px 11px',
+                        borderRadius: '10px',
+                        border: 'none',
+                        background: isSelected
+                          ? 'linear-gradient(180deg, rgba(10, 132, 255, 0.94) 0%, rgba(0, 102, 238, 0.94) 100%)'
+                          : 'transparent',
+                        color: isSelected ? '#ffffff' : '#e2e8f0',
+                        fontSize: '12.5px',
+                        fontWeight: isSelected ? 600 : 400,
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                      onMouseEnter={(e) => {
+                        if (!isSelected) e.currentTarget.style.background = 'rgba(255, 255, 255, 0.09)';
+                      }}
+                      onMouseLeave={(e) => {
+                        if (!isSelected) e.currentTarget.style.background = 'transparent';
+                      }}
+                    >
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{opt.label}</span>
+                      {isSelected && <span style={{ fontSize: '11px', flexShrink: 0 }}>✓</span>}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
+
   return (
-    <div
-      ref={containerRef}
-      style={{ position: 'relative', width: '100%' }}
-    >
+    <div style={{ position: 'relative', width: '100%' }}>
       <button
+        ref={triggerRef}
         id={id}
         type="button"
         aria-haspopup="listbox"
@@ -129,99 +268,7 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
           <polyline points="6 9 12 15 18 9" />
         </svg>
       </button>
-
-      {open && (
-        <div
-          role="listbox"
-          className="liquid-modal-enter"
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 6px)',
-            left: 0,
-            minWidth: '100%',
-            width: 'max-content',
-            maxWidth: '360px',
-            zIndex: 1600,
-            borderRadius: '16px',
-            padding: '6px',
-            background: 'rgba(18, 24, 38, 0.92)',
-            border: '1px solid rgba(255, 255, 255, 0.18)',
-            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 20px 44px -8px rgba(0, 0, 0, 0.78)',
-            backdropFilter: 'blur(22px) saturate(165%)',
-            WebkitBackdropFilter: 'blur(22px) saturate(165%)',
-          }}
-        >
-          {showSearch && (
-            <div style={{ padding: '2px 2px 6px' }}>
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search..."
-                style={{
-                  width: '100%',
-                  padding: '6px 11px',
-                  borderRadius: '9999px',
-                  border: '1px solid rgba(255, 255, 255, 0.16)',
-                  background: 'rgba(255, 255, 255, 0.08)',
-                  color: '#f5f5f7',
-                  fontSize: '12px',
-                  outline: 'none',
-                }}
-              />
-            </div>
-          )}
-
-          <div style={{ maxHeight: '260px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            {filteredOptions.length === 0 ? (
-              <div style={{ padding: '8px 12px', fontSize: '12px', color: '#94a3b8' }}>
-                No matches
-              </div>
-            ) : (
-              filteredOptions.map((opt) => {
-                const isSelected = opt.value === value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    onClick={() => {
-                      onChange(opt.value);
-                      setOpen(false);
-                    }}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '8px',
-                      width: '100%',
-                      padding: '7px 11px',
-                      borderRadius: '10px',
-                      border: 'none',
-                      background: isSelected
-                        ? 'linear-gradient(180deg, rgba(10, 132, 255, 0.92) 0%, rgba(0, 102, 238, 0.92) 100%)'
-                        : 'transparent',
-                      color: isSelected ? '#ffffff' : '#e2e8f0',
-                      fontSize: '12.5px',
-                      fontWeight: isSelected ? 600 : 400,
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{opt.label}</span>
-                    {isSelected && <span style={{ fontSize: '11px', flexShrink: 0 }}>✓</span>}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
+      {menuNode}
     </div>
   );
 };

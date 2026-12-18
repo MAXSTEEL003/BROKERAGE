@@ -202,7 +202,7 @@ const FilterControls: React.FC<Props> = ({
         <label>
           Filter by Place:
           <AppleGlassSelect
-            value={shopLocation}
+            value={shopLocation || 'all'}
             onChange={(val) => onShopLocationChange(val)}
             options={[
               { value: 'all', label: 'All Places' },
