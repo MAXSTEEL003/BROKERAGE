@@ -25,9 +25,11 @@ import {
   allocatePaymentToCycles,
   buildBuyerPdfFilename,
   buildWhatsAppShareMessage,
+  buildWhatsAppWebUrl,
   calculateRowBrokerage,
   computeFilteredLedgerSummary,
   computePeriodEndDate,
+  extractBuyerWhatsAppPhone,
   formatBuyerCycleLabels,
   formatKolkataTimestamp,
   getPermanentBuyerId,
@@ -656,8 +658,6 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
     const shortLabel = cycle?.shortLabel || activeCycle.shortLabel;
     const fileName = buildBuyerPdfFilename(bill.billNo, bill.partyName, shortLabel);
     const doc = await buildPdfFromBillRecord(bill);
-    const blob = doc.output('blob');
-    const file = new File([blob], fileName, { type: 'application/pdf' });
     const message = buildWhatsAppShareMessage(
       bill.partyName,
       bill.periodOfBilling,
@@ -665,25 +665,18 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
       bill.totalAfterGst
     );
 
-    const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
-    if (nav?.canShare && nav.canShare({ files: [file] })) {
-      try {
-        await nav.share({
-          files: [file],
-          title: `Brokerage Bill #${bill.billNo}`,
-          text: message,
-        });
-        return;
-      } catch {
-        // Fall through to desktop fallback if user cancels or share fails
-      }
-    }
-
-    // Desktop fallback: download PDF + open WhatsApp Web with prefilled text
+    // Automatically download the selected brokerage bill PDF so it is ready to attach manually
     doc.save(fileName);
-    const waUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
-    setActionNotice(`Downloaded "${fileName}". WhatsApp Web opened — please attach the downloaded PDF manually.`);
+
+    const registeredPhone = extractBuyerWhatsAppPhone(allTransactions, bill.partyName);
+    const waWebUrl = buildWhatsAppWebUrl(message, registeredPhone);
+    window.open(waWebUrl, '_blank', 'noopener,noreferrer');
+
+    setActionNotice(
+      registeredPhone
+        ? `Downloaded "${fileName}". Opened WhatsApp Web for +${registeredPhone} — PDF is ready to attach manually.`
+        : `Downloaded "${fileName}". Opened WhatsApp Web — select the recipient and attach the downloaded PDF manually.`
+    );
   };
 
   const billsList = useMemo(() => {

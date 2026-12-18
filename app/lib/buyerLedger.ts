@@ -514,3 +514,46 @@ export function buildWhatsAppShareMessage(
     'Tejas Canvassing',
   ].join('\n');
 }
+
+export function normalizeWhatsAppPhone(rawPhone: unknown): string | null {
+  if (rawPhone === null || rawPhone === undefined) return null;
+  const digits = String(rawPhone).replace(/\D/g, '');
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length >= 11 && digits.length <= 15) return digits;
+  return null;
+}
+
+export function extractBuyerWhatsAppPhone(
+  allTransactions: any[],
+  buyerName: string
+): string | null {
+  const normBuyer = normalizePartyName(buyerName);
+  const phoneFields = [
+    'WHATSAPP',
+    'WHATSAPP NO',
+    'WHATSAPP NUMBER',
+    'MOBILE',
+    'MOBILE NO',
+    'PHONE',
+    'PHONE NO',
+    'CONTACT',
+    'CONTACT NO',
+  ];
+  for (const row of allTransactions) {
+    const rowBuyer = normalizePartyName(row['BUYER NAME'] || row['BUYER'] || row['BUYER NAMER'] || row.buyer || '');
+    if (rowBuyer !== normBuyer) continue;
+    for (const field of phoneFields) {
+      const normalized = normalizeWhatsAppPhone(row[field]);
+      if (normalized) return normalized;
+    }
+  }
+  return null;
+}
+
+export function buildWhatsAppWebUrl(message: string, phone?: string | null): string {
+  const encodedText = encodeURIComponent(message);
+  if (phone) {
+    return `https://web.whatsapp.com/send?phone=${encodeURIComponent(phone)}&text=${encodedText}`;
+  }
+  return `https://web.whatsapp.com/send?text=${encodedText}`;
+}
