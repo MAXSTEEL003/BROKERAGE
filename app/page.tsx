@@ -170,10 +170,12 @@ export default function Home() {
     setBuyers(uniqueBuyers);
     setPlaces(uniquePlaces);
     setFilteredBuyers(uniqueBuyers);
-    setSelectedMiller('all');
-    setSelectedBuyer(uniqueBuyers.length === 1 ? uniqueBuyers[0] : 'all');
-    setBuyerManuallyChosen(false);
-    setSelectedShopLocation('');
+    setSelectedMiller((prev) => (prev !== 'all' && uniqueMillers.includes(prev) ? prev : 'all'));
+    setSelectedBuyer((prev) => {
+      if (prev !== 'all' && uniqueBuyers.includes(prev)) return prev;
+      return uniqueBuyers.length === 1 ? uniqueBuyers[0] : 'all';
+    });
+    setSelectedShopLocation((prev) => (prev && (prev === 'all' || uniquePlaces.includes(prev)) ? prev : ''));
   };
 
   // Helper to normalize buyer names consistently across dataset & selection
@@ -209,6 +211,10 @@ export default function Home() {
     if (storedQRImg) setCustomQRImage(storedQRImg);
     const storedGstInPdf = localStorage.getItem('showGstInPdf');
     if (storedGstInPdf !== null) setShowGstInPdf(storedGstInPdf === 'true');
+    const storedViewTab = localStorage.getItem('brokerage_v2_active_view_tab');
+    if (storedViewTab === 'calculator' || storedViewTab === 'collection' || storedViewTab === 'settings') {
+      setActiveViewTab(storedViewTab);
+    }
     hasHydratedRef.current = true;
 
     const unsubAuth = subscribeToAuthState((user) => {
@@ -291,6 +297,11 @@ export default function Home() {
         if (typeof s.commissionRate === 'number') setCommissionRate(s.commissionRate);
         if (typeof s.fixedRate === 'number') setFixedRate(s.fixedRate);
         if (s.calculationSide) setCalculationSide(s.calculationSide);
+        if (typeof s.selectedMiller === 'string') setSelectedMiller(s.selectedMiller);
+        if (typeof s.selectedBuyer === 'string') setSelectedBuyer(s.selectedBuyer);
+        if (typeof s.selectedShopLocation === 'string') setSelectedShopLocation(s.selectedShopLocation);
+        if (typeof s.userBillNo === 'string') setUserBillNo(s.userBillNo);
+        if (typeof s.userBillDate === 'string') setUserBillDate(s.userBillDate);
       } catch { }
     } else if (activeCycle.settings) {
       setCommissionType(activeCycle.settings.commissionType);
@@ -379,14 +390,43 @@ export default function Home() {
     };
   }, [isClient, authReady, authUser, activeCycle.id]);
 
-  // Persist cycle-specific calculation settings (only after cycle settings have hydrated)
+  // Persist activeViewTab across browser refreshes
+  useEffect(() => {
+    if (isClient && hasHydratedRef.current) {
+      safeLocalStorageSet('brokerage_v2_active_view_tab', activeViewTab);
+    }
+  }, [activeViewTab, isClient]);
+
+  // Persist cycle-specific calculation settings & filter/bill inputs (only after cycle settings have hydrated)
   useEffect(() => {
     if (!isClient || hydratedSettingsCycleRef.current !== activeCycle.id) return;
     safeLocalStorageSet(
       getCycleStorageKey(activeCycle.id, 'settings'),
-      JSON.stringify({ commissionType, commissionRate, fixedRate, calculationSide })
+      JSON.stringify({
+        commissionType,
+        commissionRate,
+        fixedRate,
+        calculationSide,
+        selectedMiller,
+        selectedBuyer,
+        selectedShopLocation,
+        userBillNo,
+        userBillDate,
+      })
     );
-  }, [isClient, activeCycle.id, commissionType, commissionRate, fixedRate, calculationSide]);
+  }, [
+    isClient,
+    activeCycle.id,
+    commissionType,
+    commissionRate,
+    fixedRate,
+    calculationSide,
+    selectedMiller,
+    selectedBuyer,
+    selectedShopLocation,
+    userBillNo,
+    userBillDate,
+  ]);
 
   useEffect(() => {
     if (isClient && hasHydratedRef.current) safeLocalStorageSet('companyName', companyName);
