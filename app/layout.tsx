@@ -3,8 +3,13 @@ import '@/app/styles/globals.css';
 import '@/app/styles/calculator.css';
 
 export const metadata = {
-  title: 'Brokerage Calculator Pro',
-  description: 'Professional brokerage calculation and data management system',
+  title: 'Tejas Canvassing — Brokerage Management',
+  description: 'Tejas Canvassing Brokerage Management & Collection System',
+  icons: {
+    icon: '/tejascanvassingicon.png',
+    shortcut: '/tejascanvassingicon.png',
+    apple: '/tejascanvassingicon.png',
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

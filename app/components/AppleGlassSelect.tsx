@@ -181,7 +181,7 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
                         borderRadius: '10px',
                         border: 'none',
                         background: isSelected
-                          ? 'linear-gradient(180deg, rgba(10, 132, 255, 0.94) 0%, rgba(0, 102, 238, 0.94) 100%)'
+                          ? 'linear-gradient(180deg, #E60012 0%, #A5000D 100%)'
                           : 'transparent',
                         color: isSelected ? '#ffffff' : '#e2e8f0',
                         fontSize: '12.5px',
@@ -232,9 +232,9 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
           backgroundColor: open ? 'rgba(255, 255, 255, 0.13)' : 'rgba(255, 255, 255, 0.075)',
           backgroundImage: 'linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.045) 100%)',
           color: '#f5f5f7',
-          border: open ? '1px solid rgba(10, 132, 255, 0.85)' : '1px solid rgba(255, 255, 255, 0.18)',
+          border: open ? '1px solid rgba(230, 0, 18, 0.85)' : '1px solid rgba(255, 255, 255, 0.18)',
           boxShadow: open
-            ? '0 0 0 3px rgba(10, 132, 255, 0.24), inset 0 1px 0.5px rgba(255, 255, 255, 0.24)'
+            ? '0 0 0 3px rgba(230, 0, 18, 0.22), inset 0 1px 0.5px rgba(255, 255, 255, 0.24)'
             : 'inset 0 1px 0.5px rgba(255, 255, 255, 0.18), 0 2px 6px rgba(0, 0, 0, 0.25)',
           backdropFilter: 'blur(12px) saturate(150%)',
           WebkitBackdropFilter: 'blur(12px) saturate(150%)',

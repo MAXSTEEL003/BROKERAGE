@@ -9,6 +9,7 @@ import { CollectionStatus } from './components/CollectionStatus';
 import BillingCycleBar from './components/BillingCycleBar';
 import ReuploadModal from './components/ReuploadModal';
 import LoginScreen from './components/LoginScreen';
+import TejasLogo from './components/TejasLogo';
 import {
   BillingCycle,
   DEFAULT_BILLING_CYCLES,
@@ -1084,8 +1085,8 @@ export default function Home() {
     return (
       <div className="workspace-shell">
         <div className="glass-section-card" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '3rem' }}>
-          <h1 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800, letterSpacing: '0.05em' }}>TEJAS CANVASSING</h1>
-          <p style={{ color: '#94a3b8', marginTop: '0.5rem' }}>Checking authentication...</p>
+          <TejasLogo size="lg" showText subtitle="Brokerage Management" centered />
+          <p style={{ color: '#A1A1AA', marginTop: '1rem' }}>Checking authentication...</p>
         </div>
       </div>
     );
@@ -1100,8 +1101,7 @@ export default function Home() {
       {/* Floating Navigation Sidebar */}
       <aside className="workspace-sidebar liquid-enter">
         <div className="workspace-brand">
-          <h1 className="workspace-brand-title">TEJAS CANVASSING</h1>
-          <p className="workspace-brand-sub">Brokerage Workspace</p>
+          <TejasLogo size="md" showText subtitle="Brokerage Management" />
         </div>
 
         <nav className="workspace-nav" aria-label="Primary Workspace Navigation">

@@ -1232,20 +1232,11 @@ export const CollectionStatus: React.FC<Props> = ({
       </div>
 
       {/* ⚡ OPTIMIZED HEADER CARD */}
-      <div style={{
+      <div className="liquid-glass-panel" style={{
         position: 'relative',
-        background: 'linear-gradient(145deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95))',
-        backdropFilter: 'blur(16px)',
-        border: '1px solid rgba(255, 255, 255, 0.12)',
-        borderRadius: '14px',
+        borderRadius: '16px',
         padding: '1.15rem 1.25rem',
-        boxShadow: '0 8px 30px rgba(0, 0, 0, 0.3)',
-        overflow: 'hidden'
       }}>
-        <div style={{
-          position: 'absolute', top: 0, left: 0, right: 0, height: '3px',
-          background: 'linear-gradient(90deg, #3b82f6, #8b5cf6, #d97706)'
-        }} />
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
           <div>

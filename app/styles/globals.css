@@ -424,34 +424,37 @@ input[type="number"] {
    ============================================================================ */
 
 :root {
-  --glass-bg-base: rgba(16, 22, 34, 0.84);
-  --glass-bg-elevated: rgba(22, 30, 46, 0.88);
+  --brand-primary: #E60012;
+  --brand-deep: #A5000D;
+  --brand-highlight: #FF3B30;
+  --glass-bg-base: rgba(21, 21, 24, 0.86);
+  --glass-bg-elevated: rgba(30, 30, 35, 0.92);
   --glass-bg-subtle: rgba(255, 255, 255, 0.06);
   --glass-border: rgba(255, 255, 255, 0.11);
   --glass-border-strong: rgba(255, 255, 255, 0.22);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  --glass-shadow: 0 16px 36px -12px rgba(2, 6, 23, 0.65), 0 4px 12px -4px rgba(2, 6, 23, 0.45);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  --glass-shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.72), 0 4px 12px -4px rgba(0, 0, 0, 0.5);
   --motion-standard: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-modal: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /* Glass Panels & Modals (with opaque-compatible base fallback) */
 .liquid-glass-panel {
-  background: #131b2b;
+  background: #151518;
   background: var(--glass-bg-base);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-highlight), var(--glass-shadow);
-  backdrop-filter: blur(14px) saturate(135%);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(130%);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
 }
 
 .liquid-glass-modal {
-  background: #111827;
+  background: #1c1c20;
   background: var(--glass-bg-elevated);
   border: 1px solid var(--glass-border-strong);
-  box-shadow: var(--glass-highlight), 0 24px 60px -12px rgba(2, 6, 23, 0.82);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: var(--glass-highlight), 0 24px 60px -12px rgba(0, 0, 0, 0.86);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
 }
 
 .liquid-glass-backdrop {
@@ -504,9 +507,9 @@ input[type="number"] {
 
 .liquid-segmented-btn.active {
   color: #ffffff;
-  background: linear-gradient(180deg, rgba(10, 132, 255, 0.92) 0%, rgba(0, 102, 238, 0.92) 100%);
-  border-color: rgba(147, 197, 253, 0.45);
-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 12px rgba(10, 132, 255, 0.38);
+  background: linear-gradient(180deg, #E60012 0%, #A5000D 100%);
+  border-color: rgba(255, 130, 125, 0.45);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 12px rgba(230, 0, 18, 0.38);
 }
 
 .liquid-segmented-btn.active-amber {
@@ -525,16 +528,16 @@ input[type="number"] {
 
 /* Dropzone */
 .liquid-dropzone {
-  background: rgba(15, 23, 42, 0.6);
-  border: 1.5px dashed rgba(148, 163, 184, 0.35);
+  background: rgba(21, 21, 24, 0.72);
+  border: 1.5px dashed rgba(255, 255, 255, 0.18);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   transition: border-color 220ms var(--motion-standard), background-color 220ms var(--motion-standard);
 }
 
 .liquid-dropzone:hover,
 .liquid-dropzone.dragging {
-  border-color: rgba(56, 189, 248, 0.75);
-  background: rgba(10, 132, 255, 0.09);
+  border-color: rgba(255, 59, 48, 0.72);
+  background: rgba(230, 0, 18, 0.08);
 }
 
 /* ============================================================================
@@ -569,26 +572,26 @@ input[type="number"] {
     filter 180ms var(--motion-standard);
 }
 
-/* Primary Apple Blue Liquid Glass Capsule */
+/* Primary Tejas Canvassing Signature Red Liquid Glass Capsule */
 .liquid-btn-primary {
   padding: 8px 18px;
   border-radius: 9999px;
-  background: linear-gradient(180deg, rgba(28, 146, 255, 0.96) 0%, rgba(0, 102, 238, 0.96) 100%);
+  background: linear-gradient(180deg, #F21B29 0%, #E60012 48%, #A5000D 100%);
   color: #ffffff;
   font-weight: 600;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-bottom-color: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 160, 155, 0.38);
+  border-bottom-color: rgba(0, 0, 0, 0.35);
   box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.45),
-    0 4px 14px -2px rgba(10, 132, 255, 0.45),
-    0 1px 2px rgba(0, 0, 0, 0.35);
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.42),
+    0 4px 16px -2px rgba(230, 0, 18, 0.48),
+    0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
 .liquid-btn-primary::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(105deg, transparent 22%, rgba(255, 255, 255, 0.26) 50%, transparent 78%);
+  background: linear-gradient(105deg, transparent 22%, rgba(255, 255, 255, 0.24) 50%, transparent 78%);
   transform: translateX(-120%);
   transition: transform 520ms var(--motion-standard);
   pointer-events: none;
@@ -598,9 +601,9 @@ input[type="number"] {
   transform: translateY(-1px);
   filter: brightness(1.07);
   box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.55),
-    0 8px 20px -2px rgba(10, 132, 255, 0.55),
-    0 2px 4px rgba(0, 0, 0, 0.35);
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.52),
+    0 8px 22px -2px rgba(230, 0, 18, 0.58),
+    0 2px 4px rgba(0, 0, 0, 0.4);
 }
 
 .liquid-btn-primary:hover:not(:disabled)::after {
@@ -756,7 +759,7 @@ input[type="number"] {
 .liquid-btn-violet:focus-visible,
 .liquid-btn-icon:focus-visible,
 .liquid-segmented-btn:focus-visible {
-  outline: 2px solid #60a5fa;
+  outline: 2px solid #FF3B30;
   outline-offset: 2px;
 }
 

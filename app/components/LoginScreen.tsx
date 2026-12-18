@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { getAuthorizedAdminUids, signInAdminWithEmail } from '../lib/firebase';
+import TejasLogo from './TejasLogo';
 
 interface LoginScreenProps {
   externalError?: string;
@@ -61,9 +62,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
     <div
       style={{
         minHeight: '100vh',
-        backgroundColor: '#060911',
+        backgroundColor: '#080808',
         backgroundImage:
-          'radial-gradient(860px 500px at 18% 12%, rgba(10, 132, 255, 0.16), transparent 62%), radial-gradient(760px 460px at 85% 88%, rgba(99, 102, 241, 0.11), transparent 60%)',
+          'radial-gradient(880px 520px at 18% 12%, rgba(230, 0, 18, 0.15), transparent 60%), radial-gradient(760px 460px at 85% 88%, rgba(165, 0, 13, 0.1), transparent 58%)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -78,24 +79,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
           maxWidth: '420px',
           borderRadius: '22px',
           padding: '2.25rem 2.1rem',
-          color: '#f8fafc',
+          color: '#F5F5F7',
         }}
       >
-        <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: '1.65rem',
-              fontWeight: 800,
-              letterSpacing: '0.06em',
-              color: '#f8fafc',
-            }}
-          >
-            TEJAS CANVASSING
-          </h1>
-          <p style={{ margin: '6px 0 0', fontSize: '0.85rem', color: '#94a3b8' }}>
-            Brokerage Commission Calculator · Admin Sign In
-          </p>
+        <div style={{ marginBottom: '1.75rem' }}>
+          <TejasLogo size="xl" showText subtitle="Brokerage Management · Admin Sign In" centered />
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>

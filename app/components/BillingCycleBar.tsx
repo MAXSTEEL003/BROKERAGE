@@ -157,7 +157,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem' }}>
           <label
             htmlFor="billing-cycle-select"
-            style={{ fontSize: '12px', fontWeight: 700, color: '#93c5fd', textTransform: 'uppercase', letterSpacing: '0.04em' }}
+            style={{ fontSize: '12px', fontWeight: 700, color: '#FF3B30', textTransform: 'uppercase', letterSpacing: '0.04em' }}
           >
             Billing Cycle:
           </label>
