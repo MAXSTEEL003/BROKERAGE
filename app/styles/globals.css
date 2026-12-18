@@ -419,4 +419,392 @@ input[type="number"] {
   appearance: textfield;
 }
 
+/* ============================================================================
+   DARK LIQUID GLASS DESIGN SYSTEM & MOTION UTILITIES
+   ============================================================================ */
+
+:root {
+  --glass-bg-base: rgba(16, 22, 34, 0.84);
+  --glass-bg-elevated: rgba(22, 30, 46, 0.88);
+  --glass-bg-subtle: rgba(255, 255, 255, 0.06);
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-border-strong: rgba(255, 255, 255, 0.22);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --glass-shadow: 0 16px 36px -12px rgba(2, 6, 23, 0.65), 0 4px 12px -4px rgba(2, 6, 23, 0.45);
+  --motion-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-modal: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Glass Panels & Modals (with opaque-compatible base fallback) */
+.liquid-glass-panel {
+  background: #131b2b;
+  background: var(--glass-bg-base);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+}
+
+.liquid-glass-modal {
+  background: #111827;
+  background: var(--glass-bg-elevated);
+  border: 1px solid var(--glass-border-strong);
+  box-shadow: var(--glass-highlight), 0 24px 60px -12px rgba(2, 6, 23, 0.82);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+.liquid-glass-backdrop {
+  background: rgba(2, 6, 23, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: liquidBackdropFade 220ms var(--motion-modal) both;
+}
+
+.liquid-card {
+  transition: transform 240ms var(--motion-standard), border-color 240ms var(--motion-standard), background-color 240ms var(--motion-standard);
+}
+
+.liquid-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--glass-border-strong);
+}
+
+/* Segmented Controls & Tabs */
+.liquid-segmented-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.liquid-segmented-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background-color 200ms var(--motion-standard), color 200ms var(--motion-standard), border-color 200ms var(--motion-standard);
+}
+
+.liquid-segmented-btn:hover:not(:disabled) {
+  color: #f1f5f9;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.liquid-segmented-btn.active {
+  color: #ffffff;
+  background: linear-gradient(180deg, rgba(10, 132, 255, 0.32) 0%, rgba(0, 88, 214, 0.28) 100%);
+  border-color: rgba(96, 165, 250, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 8px rgba(10, 132, 255, 0.22);
+}
+
+/* Dropzone */
+.liquid-dropzone {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1.5px dashed rgba(148, 163, 184, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: border-color 220ms var(--motion-standard), background-color 220ms var(--motion-standard);
+}
+
+.liquid-dropzone:hover,
+.liquid-dropzone.dragging {
+  border-color: rgba(56, 189, 248, 0.75);
+  background: rgba(10, 132, 255, 0.09);
+}
+
+/* ============================================================================
+   REUSABLE LIQUID GLASS BUTTON SYSTEM
+   ============================================================================ */
+
+.liquid-btn-primary,
+.liquid-btn-secondary,
+.liquid-btn-danger,
+.liquid-btn-success,
+.liquid-btn-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  overflow: hidden;
+  transition:
+    transform 200ms var(--motion-standard),
+    background-color 200ms var(--motion-standard),
+    border-color 200ms var(--motion-standard),
+    box-shadow 200ms var(--motion-standard),
+    filter 200ms var(--motion-standard);
+}
+
+/* Primary Pill Action */
+.liquid-btn-primary {
+  padding: 8px 18px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #0A84FF 0%, #0058D6 100%);
+  color: #ffffff;
+  border: 1px solid rgba(147, 197, 253, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 6px 18px -4px rgba(10, 132, 255, 0.48);
+}
+
+.liquid-btn-primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.24) 50%, transparent 80%);
+  transform: translateX(-120%);
+  transition: transform 520ms var(--motion-standard);
+  pointer-events: none;
+}
+
+.liquid-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 8px 22px -4px rgba(10, 132, 255, 0.58);
+}
+
+.liquid-btn-primary:hover:not(:disabled)::after {
+  transform: translateX(120%);
+}
+
+/* Secondary Smoked Glass Action */
+.liquid-btn-secondary {
+  padding: 8px 16px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f1f5f9;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.liquid-btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* Danger Smoked Crimson Action */
+.liquid-btn-danger {
+  padding: 8px 16px;
+  border-radius: 9999px;
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.liquid-btn-danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+/* Restrained Green Glass Variant (WhatsApp / Finalized Success) */
+.liquid-btn-success {
+  padding: 8px 16px;
+  border-radius: 9999px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.liquid-btn-success:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #a7f3d0;
+}
+
+/* Compact Circular Icon Button */
+.liquid-btn-icon {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.liquid-btn-icon:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* Active Tactile Press */
+.liquid-btn-primary:active:not(:disabled),
+.liquid-btn-secondary:active:not(:disabled),
+.liquid-btn-danger:active:not(:disabled),
+.liquid-btn-success:active:not(:disabled),
+.liquid-btn-icon:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Compact Modifier for Dense Toolbars & Tables */
+.liquid-btn-compact {
+  padding: 5px 11px !important;
+  border-radius: 7px !important;
+  font-size: 12px !important;
+  line-height: 1.25 !important;
+}
+
+/* Consistent Disabled & Focus-Visible States */
+.liquid-btn-primary:disabled,
+.liquid-btn-secondary:disabled,
+.liquid-btn-danger:disabled,
+.liquid-btn-success:disabled,
+.liquid-btn-icon:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+  filter: none;
+}
+
+.liquid-btn-primary:focus-visible,
+.liquid-btn-secondary:focus-visible,
+.liquid-btn-danger:focus-visible,
+.liquid-btn-success:focus-visible,
+.liquid-btn-icon:focus-visible,
+.liquid-segmented-btn:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+/* Hairline Loading Spinner */
+.liquid-spinner {
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border-top-color: #ffffff;
+  border-radius: 9999px;
+  display: inline-block;
+  flex-shrink: 0;
+  animation: liquidSpin 750ms linear infinite;
+}
+
+/* ============================================================================
+   MOTION KEYFRAMES & ENTRANCE UTILITIES
+   ============================================================================ */
+
+@keyframes liquidSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes liquidBackdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes liquidEnterKeyframes {
+  from {
+    opacity: 0;
+    transform: translateY(9px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes liquidModalEnterKeyframes {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.liquid-enter {
+  animation: liquidEnterKeyframes 360ms var(--motion-standard) both;
+}
+
+.liquid-enter-delay-1 {
+  animation-delay: 50ms;
+}
+
+.liquid-enter-delay-2 {
+  animation-delay: 100ms;
+}
+
+.liquid-modal-enter {
+  animation: liquidModalEnterKeyframes 250ms var(--motion-modal) both;
+}
+
+/* Restrained Data Table Row Hover (for non-CollectionStatus tables) */
+.liquid-table-row-hover {
+  transition: background-color 160ms var(--motion-standard);
+}
+
+.liquid-table-row-hover:hover {
+  background-color: rgba(255, 255, 255, 0.045);
+}
+
+/* ============================================================================
+   ACCESSIBILITY: REDUCED MOTION
+   ============================================================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  .liquid-enter,
+  .liquid-enter-delay-1,
+  .liquid-enter-delay-2,
+  .liquid-modal-enter,
+  .liquid-glass-backdrop {
+    animation: none !important;
+  }
+
+  .liquid-btn-primary::after {
+    display: none !important;
+  }
+
+  .liquid-btn-primary:hover:not(:disabled),
+  .liquid-card:hover {
+    transform: none !important;
+  }
+
+  .liquid-btn-primary:active:not(:disabled),
+  .liquid-btn-secondary:active:not(:disabled),
+  .liquid-btn-danger:active:not(:disabled),
+  .liquid-btn-success:active:not(:disabled),
+  .liquid-btn-icon:active:not(:disabled) {
+    transform: none !important;
+  }
+
+  .liquid-btn-primary,
+  .liquid-btn-secondary,
+  .liquid-btn-danger,
+  .liquid-btn-success,
+  .liquid-btn-icon,
+  .liquid-segmented-btn,
+  .liquid-dropzone,
+  .liquid-card {
+    transition: none !important;
+  }
+}
+
 

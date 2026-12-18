@@ -1087,39 +1087,30 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
             <p><strong>Shop Location:</strong> {selectedShopLoc}</p>
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <button className="export-button" onClick={exportToPDF}>
+            <button className="liquid-btn-secondary liquid-btn-compact" onClick={exportToPDF}>
               Export to PDF
             </button>
             <button
-              className="export-button"
+              className="liquid-btn-secondary liquid-btn-compact"
               onClick={() => {
                 setDueListSelectedPlaces(selectedShopLoc ? [selectedShopLoc] : ['all']);
                 setShowDueListModal(true);
               }}
               disabled={data.length === 0}
-              style={{
-                background: '#d97706',
-                cursor: data.length === 0 ? 'not-allowed' : 'pointer',
-                opacity: data.length === 0 ? 0.5 : 1,
-              }}
             >
               Brokerage Due List (PDF)
             </button>
             <button
-              className="export-button"
+              className="liquid-btn-primary liquid-btn-compact"
               onClick={handleGenerateAllPDFs}
               disabled={pdfLoading}
-              style={{
-                background: pdfLoading ? '#6c757d' : '#155724',
-                cursor: pdfLoading ? 'not-allowed' : 'pointer',
-              }}
             >
+              {pdfLoading && <span className="liquid-spinner" />}
               {pdfLoading ? 'Generating…' : 'Generate All Buyer PDFs'}
             </button>
             <button
-              className="export-button"
+              className="liquid-btn-secondary liquid-btn-compact"
               onClick={() => setShowMergeModal(true)}
-              style={{ background: '#4f46e5', cursor: 'pointer' }}
             >
               🔀 Merge &amp; Print Across Cycles
             </button>

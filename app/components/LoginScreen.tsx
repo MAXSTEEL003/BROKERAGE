@@ -70,14 +70,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
       }}
     >
       <div
+        className="liquid-glass-panel liquid-enter"
         style={{
           width: '100%',
           maxWidth: '400px',
-          background: 'rgba(15, 23, 42, 0.94)',
-          border: '1px solid rgba(59, 130, 246, 0.35)',
-          borderRadius: '14px',
+          borderRadius: '16px',
           padding: '2rem',
-          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)',
           color: '#f8fafc',
         }}
       >
@@ -181,21 +179,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
           <button
             type="submit"
             disabled={submitting}
+            className="liquid-btn-primary"
             style={{
               marginTop: '0.25rem',
               padding: '11px',
-              borderRadius: '8px',
-              border: 'none',
-              background: submitting
-                ? '#334155'
-                : 'linear-gradient(135deg, #3b82f6, #2563eb)',
-              color: '#ffffff',
               fontSize: '14px',
-              fontWeight: 700,
-              cursor: submitting ? 'not-allowed' : 'pointer',
-              boxShadow: submitting ? 'none' : '0 4px 14px rgba(59, 130, 246, 0.35)',
+              width: '100%',
             }}
           >
+            {submitting && <span className="liquid-spinner" />}
             {submitting ? 'Signing In…' : 'Sign In'}
           </button>
         </form>

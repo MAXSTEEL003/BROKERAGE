@@ -1005,8 +1005,8 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
 
   return (
     <div
+      className="liquid-glass-panel liquid-enter"
       style={{
-        background: 'rgba(15, 23, 42, 0.96)',
         borderTop: '1px solid rgba(59, 130, 246, 0.35)',
         padding: '1rem 1.25rem',
         color: '#f8fafc',
@@ -1063,7 +1063,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
             <button
               type="button"
               onClick={handleReconstructOrGenerateActiveBill}
-              style={{ padding: '6px 11px', borderRadius: '6px', background: '#d97706', color: '#fff', border: 'none', fontWeight: 700, fontSize: '12px', cursor: 'pointer' }}
+              className="liquid-btn-primary liquid-btn-compact"
             >
               Generate / Reconstruct Bill
             </button>
@@ -1072,16 +1072,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
             type="button"
             disabled={!activeSelectedBill}
             onClick={() => activeSelectedBill && handlePreviewBill(activeSelectedBill)}
-            style={{
-              padding: '6px 11px',
-              borderRadius: '6px',
-              background: activeSelectedBill ? '#334155' : '#1e293b',
-              color: activeSelectedBill ? '#f8fafc' : '#64748b',
-              border: '1px solid rgba(148,163,184,0.3)',
-              fontWeight: 600,
-              fontSize: '12px',
-              cursor: activeSelectedBill ? 'pointer' : 'not-allowed',
-            }}
+            className="liquid-btn-secondary liquid-btn-compact"
           >
             Preview PDF
           </button>
@@ -1089,16 +1080,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
             type="button"
             disabled={!activeSelectedBill}
             onClick={() => activeSelectedBill && handleDownloadBill(activeSelectedBill)}
-            style={{
-              padding: '6px 11px',
-              borderRadius: '6px',
-              background: activeSelectedBill ? '#2563eb' : '#1e293b',
-              color: activeSelectedBill ? '#fff' : '#64748b',
-              border: 'none',
-              fontWeight: 700,
-              fontSize: '12px',
-              cursor: activeSelectedBill ? 'pointer' : 'not-allowed',
-            }}
+            className="liquid-btn-primary liquid-btn-compact"
           >
             Download PDF
           </button>
@@ -1106,16 +1088,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
             type="button"
             disabled={!activeSelectedBill}
             onClick={() => activeSelectedBill && handleShareWhatsApp(activeSelectedBill)}
-            style={{
-              padding: '6px 11px',
-              borderRadius: '6px',
-              background: activeSelectedBill ? '#16a34a' : '#1e293b',
-              color: activeSelectedBill ? '#fff' : '#64748b',
-              border: 'none',
-              fontWeight: 700,
-              fontSize: '12px',
-              cursor: activeSelectedBill ? 'pointer' : 'not-allowed',
-            }}
+            className="liquid-btn-success liquid-btn-compact"
           >
             Share via WhatsApp
           </button>
@@ -1208,7 +1181,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
       )}
 
       {/* 3. LEDGER, BILLING CYCLES AND BILL HISTORY TABS */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '0.9rem' }}>
+      <div className="liquid-segmented-track" style={{ marginBottom: '0.9rem' }}>
         {(
           [
             ['ledger', '📒 Ledger'],
@@ -1220,16 +1193,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
             key={key}
             type="button"
             onClick={() => setActiveTab(key)}
-            style={{
-              padding: '6px 14px',
-              borderRadius: '6px',
-              border: activeTab === key ? '1px solid #3b82f6' : '1px solid rgba(255,255,255,0.12)',
-              background: activeTab === key ? 'rgba(59, 130, 246, 0.22)' : 'rgba(30, 41, 59, 0.7)',
-              color: activeTab === key ? '#93c5fd' : '#cbd5e1',
-              fontWeight: 700,
-              cursor: 'pointer',
-              fontSize: '12px',
-            }}
+            className={`liquid-segmented-btn${activeTab === key ? ' active' : ''}`}
           >
             {label}
           </button>
@@ -1478,18 +1442,18 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
               </select>
               <input type="number" value={ovToYear} onChange={(e) => setOvToYear(Number(e.target.value) || 2026)} style={{ width: '58px', padding: '3px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '4px' }} />
 
-              <button type="button" onClick={handleSaveBillingPolicy} style={{ padding: '4px 10px', borderRadius: '4px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+              <button type="button" onClick={handleSaveBillingPolicy} className="liquid-btn-primary liquid-btn-compact">
                 Save Billing Policy
               </button>
-              <button type="button" onClick={handleApplyOneTimeOverride} style={{ padding: '4px 10px', borderRadius: '4px', background: '#d97706', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+              <button type="button" onClick={handleApplyOneTimeOverride} className="liquid-btn-secondary liquid-btn-compact">
                 Apply One-Time Override
               </button>
               {activeOverride && (
-                <button type="button" onClick={handleRemoveOverride} style={{ padding: '4px 10px', borderRadius: '4px', background: '#dc2626', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+                <button type="button" onClick={handleRemoveOverride} className="liquid-btn-danger liquid-btn-compact">
                   Remove Override
                 </button>
               )}
-              <button type="button" onClick={handleResetBuyerToGlobalDefault} style={{ padding: '4px 10px', borderRadius: '4px', background: '#334155', color: '#e2e8f0', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+              <button type="button" onClick={handleResetBuyerToGlobalDefault} className="liquid-btn-secondary liquid-btn-compact">
                 Reset to Global Default
               </button>
             </div>

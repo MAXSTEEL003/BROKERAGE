@@ -2,14 +2,16 @@ import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
+  ALL_PERIODS_KEY,
   isFirebaseConfigured,
   subscribeToCycleCollectionEntries,
   saveCycleCollectionEntriesToFirestore,
   saveCycleBuyerEntryToFirestore,
   saveBuyerLedgerEntryToFirestore,
   makeReceivedAmountMapKey,
+  parseReceivedAmountMapKey,
 } from '../lib/firebase';
-import { BillingCycle, getCycleStorageKey } from '../lib/billingCycles';
+import { BillingCycle, HISTORICAL_CYCLE_ID, getCycleStorageKey, normalizePartyName } from '../lib/billingCycles';
 import { parseTransactionDate, getMonthYearLabel } from '../lib/dateUtils';
 import {
   BuyerDetailState,
@@ -176,7 +178,7 @@ export const CollectionStatus: React.FC<Props> = ({
   const [pdfIncludeBillNosCol, setPdfIncludeBillNosCol] = useState(() => getStoredBool('collection_pdfIncludeBillNosCol', true));
   const [pdfIncludeStatusCol, setPdfIncludeStatusCol] = useState(() => getStoredBool('collection_pdfIncludeStatusCol', true));
   const [pdfIncludeRemarksCol, setPdfIncludeRemarksCol] = useState(() => getStoredBool('collection_pdfIncludeRemarksCol', true));
-  const [pdfIncludeQRCode, setPdfIncludeQRCode] = useState(() => getStoredBool('collection_pdfIncludeQRCode', true));
+  const [pdfIncludeQRCode, setPdfIncludeQRCode] = useState(() => getStoredBool('collection_pdfIncludeQRCode', false));
 
   // Persist state updates to cycle-namespaced localStorage
   useEffect(() => {
@@ -538,15 +540,37 @@ export const CollectionStatus: React.FC<Props> = ({
     });
 
     const activePeriodKey = isAllMonths
-      ? '__all__'
+      ? ALL_PERIODS_KEY
       : selectedMonths.length === 1
-      ? `month::${selectedMonths[0]}`
-      : `months::${[...selectedMonths].sort().join('|')}`;
+        ? `month::${selectedMonths[0]}`
+        : `months::${[...selectedMonths].sort().join('|')}`;
+
+    // Build normalized buyer lookup indices so case/whitespace differences match cleanly
+    const buildNormMap = <T,>(src: Record<string, T>) => {
+      const m = new Map<string, T>();
+      Object.entries(src).forEach(([k, v]) => {
+        const nk = normalizePartyName(k);
+        if (nk && !m.has(nk)) m.set(nk, v);
+      });
+      return m;
+    };
+    const normPaymentMode = buildNormMap(paymentModeMap);
+    const normCustomBills = buildNormMap(customBillNosMap);
+    const normRemarks = buildNormMap(remarksMap);
+    const normPaymentStatus = buildNormMap(paymentStatusMap);
+    const normPaidTill = buildNormMap(paidTillMonthMap);
+    const normRecvByPeriod = new Map<string, string>();
+    Object.entries(receivedAmountMap).forEach(([mapKey, val]) => {
+      const { buyer: kb, periodKey: kp } = parseReceivedAmountMapKey(mapKey);
+      const nk = `${normalizePartyName(kb)}::${kp}`;
+      if (!normRecvByPeriod.has(nk)) normRecvByPeriod.set(nk, val);
+    });
 
     return Object.values(grouped)
       .sort((a, b) => a.buyer.localeCompare(b.buyer))
       .map((item, idx) => {
         const slNo = (idx + 1).toString();
+        const normBuyer = normalizePartyName(item.buyer);
         const autoBills = Array.from(item.autoBillNosSet).sort((x, y) => {
           const nx = parseInt(x, 10);
           const ny = parseInt(y, 10);
@@ -555,13 +579,18 @@ export const CollectionStatus: React.FC<Props> = ({
         }).join(', ');
 
         const defaultBillNo = slNo;
-        const paymentMode = paymentModeMap[item.buyer] || 'CASH';
+        const paymentMode = paymentModeMap[item.buyer] || normPaymentMode.get(normBuyer) || 'CASH';
         const isGst = paymentMode === 'CHQEE';
         const gstAmt = isGst ? item.baseComm * 0.18 : 0;
         const totalPayable = item.baseComm + gstAmt;
 
         const recvKey = makeReceivedAmountMapKey(item.buyer, activePeriodKey);
-        const rawRecvStr = receivedAmountMap[recvKey] ?? '';
+        const legacyAllKey = isAllMonths ? makeReceivedAmountMapKey(item.buyer, '__all__') : '';
+        const rawRecvStr =
+          receivedAmountMap[recvKey] ??
+          normRecvByPeriod.get(`${normBuyer}::${activePeriodKey}`) ??
+          (legacyAllKey ? receivedAmountMap[legacyAllKey] : undefined) ??
+          '';
         const receivedAmt = parseFloat(rawRecvStr) || 0;
         const balanceDue = Math.max(0, totalPayable - receivedAmt);
 
@@ -572,10 +601,21 @@ export const CollectionStatus: React.FC<Props> = ({
           tallyStatus = 'Partial';
         }
 
-        const customBills = customBillNosMap[item.buyer] !== undefined ? customBillNosMap[item.buyer] : defaultBillNo;
-        const remarks = remarksMap[item.buyer] || '';
-        const status = paymentStatusMap[item.buyer] || (tallyStatus === 'Tallied' ? 'Received' : 'Not Received');
-        const paidTillMonth = paidTillMonthMap[item.buyer] || (tallyStatus === 'Tallied' ? 'Fully Paid' : 'None');
+        const customBills =
+          customBillNosMap[item.buyer] !== undefined
+            ? customBillNosMap[item.buyer]
+            : normCustomBills.get(normBuyer) !== undefined
+              ? normCustomBills.get(normBuyer)!
+              : defaultBillNo;
+        const remarks = remarksMap[item.buyer] ?? normRemarks.get(normBuyer) ?? '';
+        const status =
+          paymentStatusMap[item.buyer] ||
+          normPaymentStatus.get(normBuyer) ||
+          (tallyStatus === 'Tallied' ? 'Received' : 'Not Received');
+        const paidTillMonth =
+          paidTillMonthMap[item.buyer] ||
+          normPaidTill.get(normBuyer) ||
+          (tallyStatus === 'Tallied' ? 'Fully Paid' : 'None');
 
         return {
           buyer: item.buyer,
@@ -700,7 +740,7 @@ export const CollectionStatus: React.FC<Props> = ({
   }, [filteredBuyers]);
 
   const activePeriodKey = useMemo(() => {
-    if (isAllMonths) return '__all__';
+    if (isAllMonths) return ALL_PERIODS_KEY;
     if (selectedMonths.length === 1) return `month::${selectedMonths[0]}`;
     return `months::${[...selectedMonths].sort().join('|')}`;
   }, [isAllMonths, selectedMonths]);
@@ -759,14 +799,14 @@ export const CollectionStatus: React.FC<Props> = ({
           state = raw
             ? (JSON.parse(raw) as BuyerDetailState)
             : {
-                buyerId,
-                buyerName: buyer,
-                cycles: [],
-                ledger: [],
-                payments: [],
-                bills: {},
-                timestamps: { createdAt: nowIso, updatedAt: nowIso, lastPaymentAt: isPositive ? nowIso : null },
-              };
+              buyerId,
+              buyerName: buyer,
+              cycles: [],
+              ledger: [],
+              payments: [],
+              bills: {},
+              timestamps: { createdAt: nowIso, updatedAt: nowIso, lastPaymentAt: isPositive ? nowIso : null },
+            };
         } catch {
           state = {
             buyerId,
@@ -1124,8 +1164,72 @@ export const CollectionStatus: React.FC<Props> = ({
     doc.save(`Collection_Due_List_${activeCycle.shortLabel}_${placeSuffix}${monthSuffix}.pdf`);
   };
 
+  const isHistoricalMigrationPending =
+    activeCycle.id === HISTORICAL_CYCLE_ID &&
+    Object.keys(receivedAmountMap).length === 0 &&
+    Object.keys(remarksMap).length === 0 &&
+    Object.keys(paidTillMonthMap).length === 0;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', color: '#f8fafc' }}>
+      {isHistoricalMigrationPending && (
+        <div
+          style={{
+            background: 'rgba(217, 119, 6, 0.16)',
+            border: '1px solid rgba(251, 191, 36, 0.45)',
+            color: '#fde68a',
+            padding: '0.75rem 1rem',
+            borderRadius: '10px',
+            fontSize: '12.5px',
+          }}
+        >
+          <strong>Historical April–July 2026 Collection Records Pending Recovery:</strong>{' '}
+          <code>billing_cycles/2026-04_2026-07/collection_entries</code> currently has 0 records. Click{' '}
+          <strong>Legacy Migration</strong> in the Billing Cycle bar above to review and recover the 128 buyer records (₹10,42,745.24).
+        </div>
+      )}
+      {/* KPI Summary Grid */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+        gap: '0.85rem'
+      }}>
+        <div className="liquid-glass-panel liquid-card liquid-enter" style={{ padding: '0.85rem', borderRadius: '10px' }}>
+          <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600, display: 'block', marginBottom: '3px' }}>Total Buyers</span>
+          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#f8fafc' }}>{summaryTotals.totalBuyers}</span>
+        </div>
+
+        <div className="liquid-glass-panel liquid-card liquid-enter" style={{ border: '1px solid rgba(56, 189, 248, 0.25)', padding: '0.85rem', borderRadius: '10px' }}>
+          <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600, display: 'block', marginBottom: '3px' }}>Total Quantity</span>
+          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#38bdf8' }}>{summaryTotals.totalQty.toFixed(2)} <span style={{ fontSize: '0.8rem' }}>qtl</span></span>
+        </div>
+
+        <div className="liquid-glass-panel liquid-card liquid-enter liquid-enter-delay-1" style={{ padding: '0.85rem', borderRadius: '10px' }}>
+          <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600, display: 'block', marginBottom: '3px' }}>Base Commission</span>
+          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#e2e8f0' }}>₹{summaryTotals.totalBaseComm.toFixed(2)}</span>
+        </div>
+
+        <div className="liquid-glass-panel liquid-card liquid-enter liquid-enter-delay-1" style={{ background: 'rgba(139, 92, 246, 0.14)', border: '1px solid rgba(139, 92, 246, 0.35)', padding: '0.85rem', borderRadius: '10px' }}>
+          <span style={{ fontSize: '11px', color: '#c084fc', fontWeight: 600, display: 'block', marginBottom: '3px' }}>18% GST ({summaryTotals.chqCount} GST)</span>
+          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#c084fc' }}>₹{summaryTotals.totalGstAmt.toFixed(2)}</span>
+        </div>
+
+        <div className="liquid-glass-panel liquid-card liquid-enter liquid-enter-delay-1" style={{ background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '0.85rem', borderRadius: '10px' }}>
+          <span style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 600, display: 'block', marginBottom: '3px' }}>Total Payable</span>
+          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#fbbf24' }}>₹{summaryTotals.totalPayable.toFixed(2)}</span>
+        </div>
+
+        <div className="liquid-glass-panel liquid-card liquid-enter liquid-enter-delay-2" style={{ background: 'rgba(59, 130, 246, 0.16)', border: '1.5px solid rgba(59, 130, 246, 0.48)', padding: '0.85rem', borderRadius: '10px' }}>
+          <span style={{ fontSize: '11px', color: '#60a5fa', fontWeight: 700, display: 'block', marginBottom: '3px' }}>Total Received</span>
+          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#60a5fa' }}>₹{summaryTotals.totalReceivedAmt.toFixed(2)}</span>
+        </div>
+
+        <div className="liquid-glass-panel liquid-card liquid-enter liquid-enter-delay-2" style={{ background: 'rgba(239, 68, 68, 0.16)', border: '1.5px solid rgba(239, 68, 68, 0.45)', padding: '0.85rem', borderRadius: '10px' }}>
+          <span style={{ fontSize: '11px', color: '#f87171', fontWeight: 700, display: 'block', marginBottom: '3px' }}>Balance Due</span>
+          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#f87171' }}>₹{summaryTotals.totalBalanceDue.toFixed(2)}</span>
+        </div>
+      </div>
+
       {/* ⚡ OPTIMIZED HEADER CARD */}
       <div style={{
         position: 'relative',
@@ -1178,24 +1282,24 @@ export const CollectionStatus: React.FC<Props> = ({
                 border: syncStatus === 'synced'
                   ? '1px solid rgba(16, 185, 129, 0.4)'
                   : syncStatus === 'syncing'
-                  ? '1px solid rgba(59, 130, 246, 0.4)'
-                  : syncStatus === 'error'
-                  ? '1px solid rgba(239, 68, 68, 0.5)'
-                  : '1px solid rgba(148, 163, 184, 0.3)',
+                    ? '1px solid rgba(59, 130, 246, 0.4)'
+                    : syncStatus === 'error'
+                      ? '1px solid rgba(239, 68, 68, 0.5)'
+                      : '1px solid rgba(148, 163, 184, 0.3)',
                 background: syncStatus === 'synced'
                   ? 'rgba(16, 185, 129, 0.15)'
                   : syncStatus === 'syncing'
-                  ? 'rgba(59, 130, 246, 0.15)'
-                  : syncStatus === 'error'
-                  ? 'rgba(239, 68, 68, 0.2)'
-                  : 'rgba(148, 163, 184, 0.1)',
+                    ? 'rgba(59, 130, 246, 0.15)'
+                    : syncStatus === 'error'
+                      ? 'rgba(239, 68, 68, 0.2)'
+                      : 'rgba(148, 163, 184, 0.1)',
                 color: syncStatus === 'synced'
                   ? '#34d399'
                   : syncStatus === 'syncing'
-                  ? '#60a5fa'
-                  : syncStatus === 'error'
-                  ? '#f87171'
-                  : '#cbd5e1',
+                    ? '#60a5fa'
+                    : syncStatus === 'error'
+                      ? '#f87171'
+                      : '#cbd5e1',
                 transition: 'all 0.2s',
               }}
               title={syncStatus === 'error' ? 'Click to fix Firebase setup' : 'Click to sync all data to Firebase'}
@@ -1216,20 +1320,7 @@ export const CollectionStatus: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleSyncAllToFirestore}
-              style={{
-                background: 'rgba(59, 130, 246, 0.2)',
-                color: '#60a5fa',
-                border: '1px solid rgba(59, 130, 246, 0.4)',
-                borderRadius: '9px',
-                padding: '8px 14px',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                transition: 'all 0.2s'
-              }}
+              className="liquid-btn-secondary liquid-btn-compact"
               title="Push all Collection Status data to Firebase Cloud"
             >
               <span>🔄</span> Sync to Firebase
@@ -1237,21 +1328,7 @@ export const CollectionStatus: React.FC<Props> = ({
 
             <button
               onClick={() => setShowPdfModal(true)}
-              style={{
-                background: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: '9px',
-                padding: '9px 18px',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                boxShadow: '0 4px 14px rgba(217, 119, 6, 0.3)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                transition: 'all 0.2s'
-              }}
+              className="liquid-btn-primary liquid-btn-compact"
             >
               <span>📄</span> Generate PDF Due List
             </button>
@@ -1583,282 +1660,240 @@ export const CollectionStatus: React.FC<Props> = ({
                   const isExpanded = expandedBuyer === b.buyer;
                   return (
                     <React.Fragment key={b.buyer}>
-                    <tr
-                      style={{
-                        borderBottom: '1px solid rgba(255,255,255,0.05)',
-                        background: isTallied
-                          ? 'rgba(16, 185, 129, 0.04)'
-                          : isPartial
-                          ? 'rgba(245, 158, 11, 0.04)'
-                          : 'transparent',
-                        transition: 'background 0.15s',
-                      }}
-                    >
-                      <td style={{ padding: '8px', textAlign: 'center', color: '#64748b', fontWeight: 600 }}>
-                        {idx + 1}
-                      </td>
-                      <td
-                        onClick={() => setExpandedBuyer(prev => (prev === b.buyer ? null : b.buyer))}
-                        style={{ padding: '8px', fontWeight: 700, color: '#f1f5f9', cursor: 'pointer' }}
-                        title="Click to expand buyer ledger & billing cycles"
+                      <tr
+                        style={{
+                          borderBottom: '1px solid rgba(255,255,255,0.05)',
+                          background: isTallied
+                            ? 'rgba(16, 185, 129, 0.04)'
+                            : isPartial
+                              ? 'rgba(245, 158, 11, 0.04)'
+                              : 'transparent',
+                          transition: 'background 0.15s',
+                        }}
                       >
-                        {b.buyer}
-                      </td>
-                      <td style={{ padding: '8px 4px', color: '#cbd5e1', maxWidth: '65px' }}>
-                        <span
-                          style={{
-                            background: 'rgba(255,255,255,0.07)',
-                            border: '1px solid rgba(255,255,255,0.08)',
-                            padding: '2px 5px',
-                            borderRadius: '4px',
-                            fontSize: '10.5px',
-                            fontWeight: 600,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            display: 'inline-block',
-                            maxWidth: '60px'
-                          }}
-                          title={b.place}
+                        <td style={{ padding: '8px', textAlign: 'center', color: '#64748b', fontWeight: 600 }}>
+                          {idx + 1}
+                        </td>
+                        <td
+                          onClick={() => setExpandedBuyer(prev => (prev === b.buyer ? null : b.buyer))}
+                          style={{ padding: '8px', fontWeight: 700, color: '#f1f5f9', cursor: 'pointer' }}
+                          title="Click to expand buyer ledger & billing cycles"
                         >
-                          {b.place}
-                        </span>
-                      </td>
-                      <td style={{ padding: '8px', textAlign: 'center', fontWeight: 700, color: '#f1f5f9' }}>
-                        {b.totalQty.toFixed(2)}
-                      </td>
+                          {b.buyer}
+                        </td>
+                        <td style={{ padding: '8px 4px', color: '#cbd5e1', maxWidth: '65px' }}>
+                          <span
+                            style={{
+                              background: 'rgba(255,255,255,0.07)',
+                              border: '1px solid rgba(255,255,255,0.08)',
+                              padding: '2px 5px',
+                              borderRadius: '4px',
+                              fontSize: '10.5px',
+                              fontWeight: 600,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              display: 'inline-block',
+                              maxWidth: '60px'
+                            }}
+                            title={b.place}
+                          >
+                            {b.place}
+                          </span>
+                        </td>
+                        <td style={{ padding: '8px', textAlign: 'center', fontWeight: 700, color: '#f1f5f9' }}>
+                          {b.totalQty.toFixed(2)}
+                        </td>
 
-                      {/* Payment Mode Selector Pill */}
-                      <td style={{ padding: '8px', textAlign: 'center' }}>
-                        <button
-                          type="button"
-                          onClick={() => togglePaymentMode(b.buyer, b.paymentMode)}
-                          style={{
-                            padding: '4px 10px',
-                            borderRadius: '16px',
-                            border: b.paymentMode === 'CHQEE' ? '1px solid rgba(139, 92, 246, 0.4)' : '1px solid rgba(16, 185, 129, 0.4)',
-                            fontSize: '11px',
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                            background: b.paymentMode === 'CHQEE' ? 'rgba(139, 92, 246, 0.18)' : 'rgba(16, 185, 129, 0.18)',
-                            color: b.paymentMode === 'CHQEE' ? '#c084fc' : '#34d399',
-                            transition: 'all 0.15s',
-                          }}
-                        >
-                          {b.paymentMode === 'CHQEE' ? 'GST' : 'NO GST'}
-                        </button>
-                      </td>
+                        {/* Payment Mode Selector Pill */}
+                        <td style={{ padding: '8px', textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            onClick={() => togglePaymentMode(b.buyer, b.paymentMode)}
+                            style={{
+                              padding: '4px 10px',
+                              borderRadius: '16px',
+                              border: b.paymentMode === 'CHQEE' ? '1px solid rgba(139, 92, 246, 0.4)' : '1px solid rgba(16, 185, 129, 0.4)',
+                              fontSize: '11px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                              background: b.paymentMode === 'CHQEE' ? 'rgba(139, 92, 246, 0.18)' : 'rgba(16, 185, 129, 0.18)',
+                              color: b.paymentMode === 'CHQEE' ? '#c084fc' : '#34d399',
+                              transition: 'all 0.15s',
+                            }}
+                          >
+                            {b.paymentMode === 'CHQEE' ? 'GST' : 'NO GST'}
+                          </button>
+                        </td>
 
-                      <td style={{ padding: '8px', textAlign: 'right', color: '#cbd5e1', fontWeight: 600 }}>
-                        ₹{b.baseComm.toFixed(2)}
-                      </td>
-                      <td style={{ padding: '8px', textAlign: 'right', color: b.isGst ? '#c084fc' : '#64748b', fontWeight: b.isGst ? 700 : 400 }}>
-                        ₹{b.gstAmt.toFixed(2)}
-                      </td>
-                      <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: '#fbbf24' }}>
-                        ₹{b.totalPayable.toFixed(2)}
-                      </td>
+                        <td style={{ padding: '8px', textAlign: 'right', color: '#cbd5e1', fontWeight: 600 }}>
+                          ₹{b.baseComm.toFixed(2)}
+                        </td>
+                        <td style={{ padding: '8px', textAlign: 'right', color: b.isGst ? '#c084fc' : '#64748b', fontWeight: b.isGst ? 700 : 400 }}>
+                          ₹{b.gstAmt.toFixed(2)}
+                        </td>
+                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: '#fbbf24' }}>
+                          ₹{b.totalPayable.toFixed(2)}
+                        </td>
 
-                      {/* Received Amount Input */}
-                      <td style={{ padding: '8px', background: 'rgba(59, 130, 246, 0.08)' }}>
-                        <input
-                          type="number"
-                          step="any"
-                          inputMode="decimal"
-                          value={b.receivedAmtStr}
-                          placeholder="0.00"
-                          onChange={e => handleReceivedAmtChange(b.buyer, e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '5px 8px',
-                            borderRadius: '7px',
-                            border: '1.5px solid rgba(59, 130, 246, 0.45)',
-                            background: '#0f172a',
-                            color: '#60a5fa',
-                            fontSize: '13px',
-                            fontWeight: 800,
-                            textAlign: 'right',
-                            outline: 'none',
-                            appearance: 'none',
-                            MozAppearance: 'textfield',
-                            WebkitAppearance: 'none'
-                          }}
-                        />
-                      </td>
+                        {/* Received Amount Input */}
+                        <td style={{ padding: '8px', background: 'rgba(59, 130, 246, 0.08)' }}>
+                          <input
+                            type="number"
+                            step="any"
+                            inputMode="decimal"
+                            value={b.receivedAmtStr}
+                            placeholder="0.00"
+                            onChange={e => handleReceivedAmtChange(b.buyer, e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '5px 8px',
+                              borderRadius: '7px',
+                              border: '1.5px solid rgba(59, 130, 246, 0.45)',
+                              background: '#0f172a',
+                              color: '#60a5fa',
+                              fontSize: '13px',
+                              fontWeight: 800,
+                              textAlign: 'right',
+                              outline: 'none',
+                              appearance: 'none',
+                              MozAppearance: 'textfield',
+                              WebkitAppearance: 'none'
+                            }}
+                          />
+                        </td>
 
-                      {/* Balance Due */}
-                      <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: b.balanceDue > 0 ? '#f87171' : '#34d399' }}>
-                        ₹{b.balanceDue.toFixed(2)}
-                      </td>
+                        {/* Balance Due */}
+                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: b.balanceDue > 0 ? '#f87171' : '#34d399' }}>
+                          ₹{b.balanceDue.toFixed(2)}
+                        </td>
 
-                      {/* Paid Till Month Dropdown */}
-                      <td style={{ padding: '8px', textAlign: 'center' }}>
-                        <select
-                          value={b.paidTillMonth}
-                          onChange={e => handlePaidTillMonthChange(b.buyer, e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '5px 6px',
-                            borderRadius: '6px',
-                            border: '1px solid rgba(251, 191, 36, 0.4)',
-                            background: '#0f172a',
-                            color: b.paidTillMonth === 'Fully Paid' ? '#34d399' : b.paidTillMonth === 'None' ? '#f87171' : '#fbbf24',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            outline: 'none',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          <option value="None">None</option>
-                          <option value="Fully Paid">Fully Paid</option>
-                          {availableMonthsList.map(m => (
-                            <option key={m} value={m}>{m}</option>
-                          ))}
-                        </select>
-                      </td>
+                        {/* Paid Till Month Dropdown */}
+                        <td style={{ padding: '8px', textAlign: 'center' }}>
+                          <select
+                            value={b.paidTillMonth}
+                            onChange={e => handlePaidTillMonthChange(b.buyer, e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '5px 6px',
+                              borderRadius: '6px',
+                              border: '1px solid rgba(251, 191, 36, 0.4)',
+                              background: '#0f172a',
+                              color: b.paidTillMonth === 'Fully Paid' ? '#34d399' : b.paidTillMonth === 'None' ? '#f87171' : '#fbbf24',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              outline: 'none',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <option value="None">None</option>
+                            <option value="Fully Paid">Fully Paid</option>
+                            {availableMonthsList.map(m => (
+                              <option key={m} value={m}>{m}</option>
+                            ))}
+                          </select>
+                        </td>
 
-                      {/* Bill Nos */}
-                      <td style={{ padding: '8px 4px', width: '48px', maxWidth: '55px', textAlign: 'center' }}>
-                        <input
-                          type="text"
-                          maxLength={6}
-                          value={b.billNos}
-                          placeholder="#"
-                          onChange={e => handleBillNosChange(b.buyer, e.target.value)}
-                          style={{
-                            width: '100%',
-                            maxWidth: '48px',
-                            padding: '5px 4px',
-                            borderRadius: '6px',
-                            border: '1px solid rgba(255,255,255,0.15)',
-                            background: '#0f172a',
-                            color: '#f8fafc',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            textAlign: 'center',
-                            outline: 'none',
-                          }}
-                        />
-                      </td>
+                        {/* Bill Nos */}
+                        <td style={{ padding: '8px 4px', width: '48px', maxWidth: '55px', textAlign: 'center' }}>
+                          <input
+                            type="text"
+                            maxLength={6}
+                            value={b.billNos}
+                            placeholder="#"
+                            onChange={e => handleBillNosChange(b.buyer, e.target.value)}
+                            style={{
+                              width: '100%',
+                              maxWidth: '48px',
+                              padding: '5px 4px',
+                              borderRadius: '6px',
+                              border: '1px solid rgba(255,255,255,0.15)',
+                              background: '#0f172a',
+                              color: '#f8fafc',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              textAlign: 'center',
+                              outline: 'none',
+                            }}
+                          />
+                        </td>
 
-                      {/* Status Button */}
-                      <td style={{ padding: '8px', textAlign: 'center' }}>
-                        <button
-                          onClick={() => togglePaymentStatus(b.buyer, b.paymentStatus)}
-                          style={{
-                            width: '100%',
-                            padding: '5px 8px',
-                            borderRadius: '16px',
-                            border: 'none',
-                            fontWeight: 800,
-                            fontSize: '11px',
-                            cursor: 'pointer',
-                            background: isTallied || b.paymentStatus === 'Received'
-                              ? 'linear-gradient(135deg, #10b981, #059669)'
-                              : isPartial
-                              ? 'linear-gradient(135deg, #f59e0b, #d97706)'
-                              : 'linear-gradient(135deg, #ef4444, #dc2626)',
-                            color: '#ffffff',
-                            boxShadow: isTallied ? '0 2px 8px rgba(16,185,129,0.3)' : '0 2px 8px rgba(239,68,68,0.3)',
-                            transition: 'all 0.15s',
-                          }}
-                        >
-                          {isTallied || b.paymentStatus === 'Received' ? '✓ Tallied' : isPartial ? '⏳ Partial' : '✕ Unpaid'}
-                        </button>
-                      </td>
+                        {/* Status Button */}
+                        <td style={{ padding: '8px', textAlign: 'center' }}>
+                          <button
+                            onClick={() => togglePaymentStatus(b.buyer, b.paymentStatus)}
+                            style={{
+                              width: '100%',
+                              padding: '5px 8px',
+                              borderRadius: '16px',
+                              border: 'none',
+                              fontWeight: 800,
+                              fontSize: '11px',
+                              cursor: 'pointer',
+                              background: isTallied || b.paymentStatus === 'Received'
+                                ? 'linear-gradient(135deg, #10b981, #059669)'
+                                : isPartial
+                                  ? 'linear-gradient(135deg, #f59e0b, #d97706)'
+                                  : 'linear-gradient(135deg, #ef4444, #dc2626)',
+                              color: '#ffffff',
+                              boxShadow: isTallied ? '0 2px 8px rgba(16,185,129,0.3)' : '0 2px 8px rgba(239,68,68,0.3)',
+                              transition: 'all 0.15s',
+                            }}
+                          >
+                            {isTallied || b.paymentStatus === 'Received' ? '✓ Tallied' : isPartial ? '⏳ Partial' : '✕ Unpaid'}
+                          </button>
+                        </td>
 
-                      {/* Remarks */}
-                      <td style={{ padding: '6px' }}>
-                        <input
-                          type="text"
-                          value={b.remarks}
-                          placeholder="Add note..."
-                          onChange={e => handleRemarksChange(b.buyer, e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '5px 7px',
-                            borderRadius: '6px',
-                            border: '1px solid rgba(56, 189, 248, 0.35)',
-                            background: '#0f172a',
-                            color: '#38bdf8',
-                            fontSize: '11.5px',
-                            fontWeight: 600,
-                            outline: 'none',
-                          }}
-                        />
-                      </td>
-                    </tr>
-                    {isExpanded && (
-                      <tr>
-                        <td colSpan={14} style={{ padding: 0, borderBottom: '1px solid rgba(59, 130, 246, 0.3)' }}>
-                          <BuyerDetailPanel
-                            buyerName={b.buyer}
-                            buyerPlace={b.place}
-                            activeCycle={activeCycle}
-                            allTransactions={allTransactions && allTransactions.length > 0 ? allTransactions : data}
-                            commissionType={commissionType}
-                            commissionRate={commissionRate}
-                            fixedRate={fixedRate}
-                            companyName={companyName}
-                            bankDetails={bankDetails}
-                            companyPhone={companyPhone}
-                            companyPAN={companyPAN}
-                            companyGST={companyGST}
-                            showGstInPdf={showGstInPdf}
-                            initialTimestamps={timestampsMap[b.buyer]}
-                            externalLedgerTick={externalLedgerTick}
+                        {/* Remarks */}
+                        <td style={{ padding: '6px' }}>
+                          <input
+                            type="text"
+                            value={b.remarks}
+                            placeholder="Add note..."
+                            onChange={e => handleRemarksChange(b.buyer, e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '5px 7px',
+                              borderRadius: '6px',
+                              border: '1px solid rgba(56, 189, 248, 0.35)',
+                              background: '#0f172a',
+                              color: '#38bdf8',
+                              fontSize: '11.5px',
+                              fontWeight: 600,
+                              outline: 'none',
+                            }}
                           />
                         </td>
                       </tr>
-                    )}
+                      {isExpanded && (
+                        <tr>
+                          <td colSpan={14} style={{ padding: 0, borderBottom: '1px solid rgba(59, 130, 246, 0.3)' }}>
+                            <BuyerDetailPanel
+                              buyerName={b.buyer}
+                              buyerPlace={b.place}
+                              activeCycle={activeCycle}
+                              allTransactions={allTransactions && allTransactions.length > 0 ? allTransactions : data}
+                              commissionType={commissionType}
+                              commissionRate={commissionRate}
+                              fixedRate={fixedRate}
+                              companyName={companyName}
+                              bankDetails={bankDetails}
+                              companyPhone={companyPhone}
+                              companyPAN={companyPAN}
+                              companyGST={companyGST}
+                              showGstInPdf={showGstInPdf}
+                              initialTimestamps={timestampsMap[b.buyer]}
+                              externalLedgerTick={externalLedgerTick}
+                            />
+                          </td>
+                        </tr>
+                      )}
                     </React.Fragment>
                   );
                 })
               )}
             </tbody>
           </table>
-        </div>
-      </div>
-
-      {/* KPI Summary Grid */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-        gap: '0.85rem'
-      }}>
-        <div style={{ background: 'rgba(30, 41, 59, 0.8)', border: '1px solid rgba(255,255,255,0.1)', padding: '0.85rem', borderRadius: '10px' }}>
-          <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600, display: 'block', marginBottom: '3px' }}>Total Buyers</span>
-          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#f8fafc' }}>{summaryTotals.totalBuyers}</span>
-        </div>
-
-        <div style={{ background: 'rgba(30, 41, 59, 0.8)', border: '1px solid rgba(56, 189, 248, 0.25)', padding: '0.85rem', borderRadius: '10px' }}>
-          <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600, display: 'block', marginBottom: '3px' }}>Total Quantity</span>
-          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#38bdf8' }}>{summaryTotals.totalQty.toFixed(2)} <span style={{ fontSize: '0.8rem' }}>qtl</span></span>
-        </div>
-
-        <div style={{ background: 'rgba(30, 41, 59, 0.8)', border: '1px solid rgba(255,255,255,0.1)', padding: '0.85rem', borderRadius: '10px' }}>
-          <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600, display: 'block', marginBottom: '3px' }}>Base Commission</span>
-          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#e2e8f0' }}>₹{summaryTotals.totalBaseComm.toFixed(2)}</span>
-        </div>
-
-        <div style={{ background: 'rgba(139, 92, 246, 0.15)', border: '1px solid rgba(139, 92, 246, 0.35)', padding: '0.85rem', borderRadius: '10px' }}>
-          <span style={{ fontSize: '11px', color: '#c084fc', fontWeight: 600, display: 'block', marginBottom: '3px' }}>18% GST ({summaryTotals.chqCount} GST)</span>
-          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#c084fc' }}>₹{summaryTotals.totalGstAmt.toFixed(2)}</span>
-        </div>
-
-        <div style={{ background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '0.85rem', borderRadius: '10px' }}>
-          <span style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 600, display: 'block', marginBottom: '3px' }}>Total Payable</span>
-          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#fbbf24' }}>₹{summaryTotals.totalPayable.toFixed(2)}</span>
-        </div>
-
-        <div style={{ background: 'rgba(59, 130, 246, 0.18)', border: '1.5px solid rgba(59, 130, 246, 0.5)', padding: '0.85rem', borderRadius: '10px' }}>
-          <span style={{ fontSize: '11px', color: '#60a5fa', fontWeight: 700, display: 'block', marginBottom: '3px' }}>Total Received</span>
-          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#60a5fa' }}>₹{summaryTotals.totalReceivedAmt.toFixed(2)}</span>
-        </div>
-
-        <div style={{ background: 'rgba(239, 68, 68, 0.18)', border: '1.5px solid rgba(239, 68, 68, 0.45)', padding: '0.85rem', borderRadius: '10px' }}>
-          <span style={{ fontSize: '11px', color: '#f87171', fontWeight: 700, display: 'block', marginBottom: '3px' }}>Balance Due</span>
-          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#f87171' }}>₹{summaryTotals.totalBalanceDue.toFixed(2)}</span>
         </div>
       </div>
 

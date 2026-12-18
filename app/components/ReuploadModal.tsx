@@ -160,11 +160,11 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
 
   return (
     <div
+      className="liquid-glass-backdrop"
       style={{
         position: 'fixed',
         inset: 0,
         zIndex: 1350,
-        background: 'rgba(2, 6, 23, 0.82)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -172,10 +172,9 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
       }}
     >
       <div
+        className="liquid-glass-modal liquid-modal-enter"
         style={{
-          background: '#1e293b',
-          border: '1px solid rgba(59, 130, 246, 0.45)',
-          borderRadius: '12px',
+          borderRadius: '14px',
           padding: '1.25rem',
           width: '100%',
           maxWidth: '840px',
@@ -200,7 +199,8 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            style={{ background: '#334155', color: '#f8fafc', border: 'none', borderRadius: '6px', padding: '5px 10px', cursor: 'pointer' }}
+            aria-label="Close modal"
+            className="liquid-btn-icon"
           >
             ✕
           </button>
@@ -426,15 +426,16 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-              <button type="button" onClick={onClose} style={{ padding: '7px 14px', borderRadius: '6px', background: '#334155', color: '#f8fafc', border: 'none', cursor: 'pointer' }}>
+              <button type="button" onClick={onClose} className="liquid-btn-secondary liquid-btn-compact">
                 Cancel
               </button>
               <button
                 type="button"
                 disabled={applying || parsedFile.selectedSheets.length === 0}
                 onClick={handleConfirm}
-                style={{ padding: '7px 16px', borderRadius: '6px', background: '#10b981', color: '#fff', border: 'none', fontWeight: 700, cursor: applying ? 'not-allowed' : 'pointer' }}
+                className="liquid-btn-primary liquid-btn-compact"
               >
+                {applying && <span className="liquid-spinner" />}
                 {applying ? 'Applying…' : 'Confirm Re-upload'}
               </button>
             </div>

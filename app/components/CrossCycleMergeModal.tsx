@@ -852,11 +852,11 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
 
   return (
     <div
+      className="liquid-glass-backdrop"
       style={{
         position: 'fixed',
         inset: 0,
         zIndex: 1400,
-        background: 'rgba(2, 6, 23, 0.85)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -864,10 +864,9 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
       }}
     >
       <div
+        className="liquid-glass-modal liquid-modal-enter"
         style={{
-          background: '#0f172a',
-          border: '1px solid rgba(59, 130, 246, 0.45)',
-          borderRadius: '12px',
+          borderRadius: '14px',
           width: '100%',
           maxWidth: '1340px',
           maxHeight: '94vh',
@@ -917,16 +916,10 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '6px',
-                background: '#475569',
-                color: '#fff',
-                border: 'none',
-                cursor: 'pointer',
-              }}
+              aria-label="Close modal"
+              className="liquid-btn-icon"
             >
-              ✕ Close
+              ✕
             </button>
           </div>
         </div>
@@ -958,13 +951,13 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
               <select value={commonToYear} onChange={(e) => setCommonToYear(Number(e.target.value))} style={{ padding: '4px', background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }}>
                 {yearsList.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
-              <button type="button" onClick={applyCommonPeriodToSelected} style={{ padding: '5px 10px', borderRadius: '5px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+              <button type="button" onClick={applyCommonPeriodToSelected} className="liquid-btn-primary liquid-btn-compact">
                 Apply to Selected
               </button>
-              <button type="button" onClick={saveAsGlobalDefault} style={{ padding: '5px 10px', borderRadius: '5px', background: '#0f766e', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+              <button type="button" onClick={saveAsGlobalDefault} className="liquid-btn-secondary liquid-btn-compact">
                 Apply Global Default
               </button>
-              <button type="button" onClick={resetSelectedToDefault} style={{ padding: '5px 10px', borderRadius: '5px', background: '#334155', color: '#e2e8f0', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+              <button type="button" onClick={resetSelectedToDefault} className="liquid-btn-secondary liquid-btn-compact">
                 Reset Selected
               </button>
             </div>
@@ -1198,6 +1191,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                   return (
                     <tr
                       key={cfg.buyer}
+                      className="liquid-table-row-hover"
                       style={{
                         borderBottom: '1px solid rgba(255,255,255,0.06)',
                         background: resolved.isOneTimeCorrection ? 'rgba(245, 158, 11, 0.05)' : undefined,
@@ -1408,19 +1402,19 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
             {busyMessage || `${selectedEntries.length} buyer(s) ready · Total ₹${reviewTotals.payable.toFixed(2)}`}
           </span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-            <button type="button" disabled={selectedEntries.length === 0} onClick={handlePreviewCombined} style={{ padding: '7px 12px', borderRadius: '6px', background: '#334155', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
+            <button type="button" disabled={selectedEntries.length === 0} onClick={handlePreviewCombined} className="liquid-btn-secondary liquid-btn-compact">
               Preview Combined PDF
             </button>
-            <button type="button" disabled={selectedEntries.length === 0} onClick={handlePrintCombined} style={{ padding: '7px 12px', borderRadius: '6px', background: '#0f766e', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+            <button type="button" disabled={selectedEntries.length === 0} onClick={handlePrintCombined} className="liquid-btn-secondary liquid-btn-compact">
               Print Combined PDF
             </button>
-            <button type="button" disabled={selectedEntries.length === 0} onClick={handleDownloadMerged} style={{ padding: '7px 12px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+            <button type="button" disabled={selectedEntries.length === 0} onClick={handleDownloadMerged} className="liquid-btn-primary liquid-btn-compact">
               Download Combined PDF
             </button>
-            <button type="button" disabled={selectedEntries.length === 0} onClick={handleDownloadZip} style={{ padding: '7px 12px', borderRadius: '6px', background: '#7c3aed', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+            <button type="button" disabled={selectedEntries.length === 0} onClick={handleDownloadZip} className="liquid-btn-secondary liquid-btn-compact">
               Download ZIP
             </button>
-            <button type="button" disabled={selectedEntries.length === 0} onClick={handleGenerateIndividual} style={{ padding: '7px 12px', borderRadius: '6px', background: '#10b981', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+            <button type="button" disabled={selectedEntries.length === 0} onClick={handleGenerateIndividual} className="liquid-btn-primary liquid-btn-compact">
               Generate Individual PDFs
             </button>
           </div>

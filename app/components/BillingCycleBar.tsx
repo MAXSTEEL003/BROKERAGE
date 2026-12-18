@@ -118,10 +118,10 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
     setMigrationLoading(true);
     setMigrationStatusMsg('');
     try {
-      const { writtenCount } = await executeLegacyMigration(HISTORICAL_CYCLE_ID);
+      const { writtenCount, ledgerWrittenCount } = await executeLegacyMigration(HISTORICAL_CYCLE_ID);
       const updatedReport = await dryRunLegacyMigration(HISTORICAL_CYCLE_ID);
       setMigrationReport(updatedReport);
-      setMigrationStatusMsg(`Migrated ${writtenCount} buyer collection records into ${HISTORICAL_CYCLE_ID}. Legacy document preserved untouched.`);
+      setMigrationStatusMsg(`Migrated ${writtenCount} buyer collection records and ${ledgerWrittenCount} historical ledger summaries into ${HISTORICAL_CYCLE_ID}. Legacy document preserved untouched.`);
     } catch (err: any) {
       setMigrationStatusMsg(`Migration failed: ${err?.message || 'Unknown error'}`);
     } finally {
@@ -134,10 +134,9 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
 
   return (
     <div
+      className="liquid-glass-panel liquid-enter"
       style={{
-        background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.96))',
-        border: '1px solid rgba(59, 130, 246, 0.35)',
-        borderRadius: '10px',
+        borderRadius: '12px',
         padding: '0.85rem 1.1rem',
         marginBottom: '1rem',
         display: 'flex',
@@ -202,16 +201,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
           <button
             type="button"
             onClick={handleOpenCreate}
-            style={{
-              background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '6px',
-              padding: '6px 12px',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
+            className="liquid-btn-primary liquid-btn-compact"
           >
             + New Billing Cycle
           </button>
@@ -219,16 +209,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
           <button
             type="button"
             onClick={() => setShowHistory((prev) => !prev)}
-            style={{
-              background: 'rgba(30, 41, 59, 0.9)',
-              color: '#cbd5e1',
-              border: '1px solid rgba(148, 163, 184, 0.35)',
-              borderRadius: '6px',
-              padding: '6px 12px',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
+            className="liquid-btn-secondary liquid-btn-compact"
           >
             Import History ({importHistory.length})
           </button>
