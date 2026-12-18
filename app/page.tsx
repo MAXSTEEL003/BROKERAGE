@@ -103,7 +103,7 @@ export default function Home() {
   const [buyerManuallyChosen, setBuyerManuallyChosen] = useState(false);
   // Company name — editable, persisted to localStorage
   const [companyName, setCompanyName] = useState('Thejas Canvasing');
-  const [activeViewTab, setActiveViewTab] = useState<'calculator' | 'collection'>('calculator');
+  const [activeViewTab, setActiveViewTab] = useState<'calculator' | 'collection' | 'settings'>('calculator');
 
   // Bank details — editable, persisted to localStorage
   const [bankDetails, setBankDetails] = useState({
@@ -121,7 +121,6 @@ export default function Home() {
   const [showQRCode, setShowQRCode] = useState(false);
   const [customQRImage, setCustomQRImage] = useState<string | null>(null);
   const [showGstInPdf, setShowGstInPdf] = useState(true);
-  const [showCompanySettings, setShowCompanySettings] = useState(false);
 
   // Date range filter — driven by FilterControls month/year selects and active cycle bounds
   const [fromDate, setFromDate] = useState<Date | null>(() => getCycleDateBounds(DEFAULT_BILLING_CYCLES[0]).from);
@@ -1070,11 +1069,8 @@ export default function Home() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setActiveViewTab('calculator');
-              setShowCompanySettings((prev) => !prev);
-            }}
-            className={`workspace-nav-btn${activeViewTab === 'calculator' && showCompanySettings ? ' active' : ''}`}
+            onClick={() => setActiveViewTab('settings')}
+            className={`workspace-nav-btn${activeViewTab === 'settings' ? ' active' : ''}`}
           >
             <span>⚙️</span>
             <span>Company &amp; PDF Settings</span>
@@ -1115,7 +1111,11 @@ export default function Home() {
         <div className="workspace-topbar liquid-enter">
           <div>
             <div style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
-              {activeViewTab === 'collection' ? 'Collection Status & Brokerage Due List' : 'Brokerage Calculator & Bill Generation'}
+              {activeViewTab === 'collection'
+                ? 'Collection Status & Brokerage Due List'
+                : activeViewTab === 'settings'
+                ? 'Company & PDF Configuration'
+                : 'Brokerage Calculator & Bill Generation'}
             </div>
             <div style={{ fontSize: '11.5px', color: '#94a3b8' }}>
               {activeCycle.periodLabel} · {calculationSide === 'buyer' ? 'Buyer Side' : 'Miller Side'}
@@ -1135,6 +1135,13 @@ export default function Home() {
               className={`liquid-segmented-btn${activeViewTab === 'collection' ? ' active' : ''}`}
             >
               📋 Collection Status
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveViewTab('settings')}
+              className={`liquid-segmented-btn${activeViewTab === 'settings' ? ' active' : ''}`}
+            >
+              ⚙️ Settings
             </button>
           </div>
         </div>
@@ -1165,7 +1172,173 @@ export default function Home() {
             />
           )}
 
-          {activeViewTab === 'collection' ? (
+          {activeViewTab === 'settings' ? (
+            <section className="glass-section-card liquid-enter" style={{ padding: '1.35rem 1.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.15rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.85rem' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#93c5fd' }}>Company &amp; PDF Settings</h2>
+                  <p style={{ margin: '3px 0 0', fontSize: '12px', color: '#94a3b8' }}>
+                    Persists independently of Excel uploads and billing cycles.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveViewTab('calculator')}
+                  className="liquid-btn-secondary liquid-btn-compact"
+                >
+                  ← Back to Calculator
+                </button>
+              </div>
+
+              <div className="pdf-settings" style={{ marginTop: 0, paddingTop: 0, borderTop: 'none', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                {/* Company Details Grid */}
+                <div>
+                  <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>Company Header &amp; Registration</p>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+                    <div className="pdf-settings__bank-field">
+                      <label htmlFor="companyNameInput" className="pdf-settings__bank-label">Company Name</label>
+                      <input
+                        id="companyNameInput"
+                        type="text"
+                        value={companyName}
+                        onChange={e => setCompanyName(e.target.value)}
+                        className="pdf-settings__input"
+                      />
+                    </div>
+                    <div className="pdf-settings__bank-field">
+                      <label className="pdf-settings__bank-label">Phone</label>
+                      <input
+                        type="text"
+                        value={companyPhone}
+                        onChange={e => setCompanyPhone(e.target.value)}
+                        className="pdf-settings__input"
+                      />
+                    </div>
+                    <div className="pdf-settings__bank-field">
+                      <label className="pdf-settings__bank-label">PAN No</label>
+                      <input
+                        type="text"
+                        value={companyPAN}
+                        onChange={e => setCompanyPAN(e.target.value)}
+                        className="pdf-settings__input"
+                      />
+                    </div>
+                    <div className="pdf-settings__bank-field">
+                      <label className="pdf-settings__bank-label">GST No</label>
+                      <input
+                        type="text"
+                        value={companyGST}
+                        onChange={e => setCompanyGST(e.target.value)}
+                        className="pdf-settings__input"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bank Details Grid */}
+                <div>
+                  <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>Bank Account Details</p>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
+                    {(['accName', 'accNo', 'bankName', 'ifsc', 'upi'] as const).map(field => (
+                      <div key={field} className="pdf-settings__bank-field">
+                        <label className="pdf-settings__bank-label">
+                          {field === 'accName' ? 'Acc Name' : field === 'accNo' ? 'A/C No' : field === 'bankName' ? 'Bank' : field === 'ifsc' ? 'IFSC' : 'UPI'}
+                        </label>
+                        <input
+                          type="text"
+                          value={bankDetails[field]}
+                          onChange={e => setBankDetails(prev => ({ ...prev, [field]: e.target.value }))}
+                          className="pdf-settings__input"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* QR & GST PDF Options */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', paddingTop: '0.5rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div>
+                    <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>QR Code Settings</p>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: '#f1f5f9' }}>
+                        <input
+                          type="checkbox"
+                          checked={showQRCode}
+                          onChange={e => setShowQRCode(e.target.checked)}
+                          style={{ width: '16px', height: '16px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                        />
+                        Include QR Code (Scan to Pay) in PDF
+                      </label>
+
+                      {showQRCode && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                          <label className="liquid-btn-primary liquid-btn-compact" style={{ cursor: 'pointer' }}>
+                            📷 {customQRImage ? 'Change QR Image' : 'Upload Custom QR Image'}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              style={{ display: 'none' }}
+                              onChange={e => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  const reader = new FileReader();
+                                  reader.onloadend = () => {
+                                    const res = reader.result as string;
+                                    setCustomQRImage(res);
+                                    if (isClient) safeLocalStorageSet('customQRImage', res);
+                                  };
+                                  reader.readAsDataURL(file);
+                                }
+                              }}
+                            />
+                          </label>
+
+                          {customQRImage && (
+                            <>
+                              <img
+                                src={customQRImage}
+                                alt="Custom QR Preview"
+                                style={{ width: '36px', height: '36px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.2)', objectFit: 'cover' }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCustomQRImage(null);
+                                  localStorage.removeItem('customQRImage');
+                                }}
+                                className="liquid-btn-danger liquid-btn-compact"
+                              >
+                                Reset Default
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>GST Breakdown in PDF</p>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowGstInPdf(prev => !prev)}
+                        className={showGstInPdf ? 'liquid-btn-success liquid-btn-compact' : 'liquid-btn-danger liquid-btn-compact'}
+                        style={{ alignSelf: 'flex-start' }}
+                      >
+                        GST Amount &amp; Total After GST: {showGstInPdf ? 'ON' : 'OFF'}
+                      </button>
+                      <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                        {showGstInPdf
+                          ? '18% GST Amount & Total After GST will be included in PDF'
+                          : '18% GST Amount & Total After GST will be hidden in PDF'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          ) : activeViewTab === 'collection' ? (
             <CollectionStatus
               data={excelData}
               commissionType={commissionType}
@@ -1227,212 +1400,7 @@ export default function Home() {
                   </div>
                 </section>
 
-                {/* Collapsible Company & PDF Settings */}
-                <section className="glass-section-card">
-                  <div className="glass-section-title" style={{ marginBottom: showCompanySettings ? '0.85rem' : 0 }}>
-                    <span>Company &amp; PDF Settings</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowCompanySettings((p) => !p)}
-                      className="liquid-btn-secondary liquid-btn-compact"
-                    >
-                      {showCompanySettings ? 'Hide' : 'Configure'}
-                    </button>
-                  </div>
-
-                  {showCompanySettings && (
-                    <div className="pdf-settings" style={{ marginTop: 0, paddingTop: 0, borderTop: 'none' }}>
-                <p className="pdf-settings__title">PDF Settings</p>
-
-                {/* Company name */}
-                <div className="pdf-settings__row">
-                  <label htmlFor="companyNameInput" className="pdf-settings__label">Company Name</label>
-                  <input
-                    id="companyNameInput"
-                    type="text"
-                    value={companyName}
-                    onChange={e => setCompanyName(e.target.value)}
-                    className="pdf-settings__input"
-                  />
-                </div>
-
-                {/* Bank details */}
-                <p className="pdf-settings__subtitle">Bank Details</p>
-                <div className="pdf-settings__bank-grid">
-                  {(['accName', 'accNo', 'bankName', 'ifsc', 'upi'] as const).map(field => (
-                    <div key={field} className="pdf-settings__bank-field">
-                      <label className="pdf-settings__bank-label">
-                        {field === 'accName' ? 'Acc Name' : field === 'accNo' ? 'A/C No' : field === 'bankName' ? 'Bank' : field === 'ifsc' ? 'IFSC' : 'UPI'}
-                      </label>
-                      <input
-                        type="text"
-                        value={bankDetails[field]}
-                        onChange={e => setBankDetails(prev => ({ ...prev, [field]: e.target.value }))}
-                        className="pdf-settings__input"
-                      />
-                    </div>
-                  ))}
-                </div>
-
-                {/* Additional company details: Phone / PAN / GST */}
-                <p className="pdf-settings__subtitle">Company Details (for PDF header)</p>
-                <div className="pdf-settings__bank-grid">
-                  <div className="pdf-settings__bank-field">
-                    <label className="pdf-settings__bank-label">Phone</label>
-                    <input
-                      type="text"
-                      value={companyPhone}
-                      onChange={e => setCompanyPhone(e.target.value)}
-                      className="pdf-settings__input"
-                    />
-                  </div>
-                  <div className="pdf-settings__bank-field">
-                    <label className="pdf-settings__bank-label">PAN No</label>
-                    <input
-                      type="text"
-                      value={companyPAN}
-                      onChange={e => setCompanyPAN(e.target.value)}
-                      className="pdf-settings__input"
-                    />
-                  </div>
-                  <div className="pdf-settings__bank-field">
-                    <label className="pdf-settings__bank-label">GST No</label>
-                    <input
-                      type="text"
-                      value={companyGST}
-                      onChange={e => setCompanyGST(e.target.value)}
-                      className="pdf-settings__input"
-                    />
-                  </div>
-                </div>
-
-                {/* QR Code Settings */}
-                <p className="pdf-settings__subtitle" style={{ marginTop: '1.25rem' }}>QR Code Settings</p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: '#f1f5f9' }}>
-                    <input
-                      type="checkbox"
-                      checked={showQRCode}
-                      onChange={e => setShowQRCode(e.target.checked)}
-                      style={{ width: '16px', height: '16px', accentColor: '#3b82f6', cursor: 'pointer' }}
-                    />
-                    Include QR Code (Scan to Pay) in PDF
-                  </label>
-
-                  {showQRCode && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.25rem' }}>
-                      <label
-                        style={{
-                          background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
-                          color: '#fff',
-                          padding: '6px 14px',
-                          borderRadius: '6px',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                        }}
-                      >
-                        📷 {customQRImage ? 'Change QR Image' : 'Upload Custom QR Image'}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          style={{ display: 'none' }}
-                          onChange={e => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              const reader = new FileReader();
-                              reader.onloadend = () => {
-                                const res = reader.result as string;
-                                setCustomQRImage(res);
-                                if (isClient) safeLocalStorageSet('customQRImage', res);
-                              };
-                              reader.readAsDataURL(file);
-                            }
-                          }}
-                        />
-                      </label>
-
-                      {customQRImage && (
-                        <>
-                          <img
-                            src={customQRImage}
-                            alt="Custom QR Preview"
-                            style={{ width: '36px', height: '36px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)', objectFit: 'cover' }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCustomQRImage(null);
-                              localStorage.removeItem('customQRImage');
-                            }}
-                            style={{
-                              background: 'transparent',
-                              border: '1px solid rgba(239, 68, 68, 0.4)',
-                              color: '#f87171',
-                              padding: '4px 10px',
-                              borderRadius: '6px',
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            Reset Default
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* GST Amount & Total After GST Option */}
-                <p className="pdf-settings__subtitle" style={{ marginTop: '1.25rem' }}>GST Breakdown in PDF</p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      onClick={() => setShowGstInPdf(prev => !prev)}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.625rem',
-                        padding: '8px 18px',
-                        borderRadius: '8px',
-                        fontSize: '0.85rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        transition: 'all 0.2s ease',
-                        border: showGstInPdf ? '1px solid rgba(16, 185, 129, 0.5)' : '1px solid rgba(239, 68, 68, 0.4)',
-                        background: showGstInPdf
-                          ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(5, 150, 105, 0.15))'
-                          : 'linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(185, 28, 28, 0.1))',
-                        color: showGstInPdf ? '#34d399' : '#f87171',
-                        boxShadow: showGstInPdf ? '0 2px 10px rgba(16, 185, 129, 0.2)' : 'none',
-                      }}
-                    >
-                      <span style={{
-                        width: '10px',
-                        height: '10px',
-                        borderRadius: '50%',
-                        backgroundColor: showGstInPdf ? '#10b981' : '#ef4444',
-                        boxShadow: showGstInPdf ? '0 0 8px #10b981' : '0 0 8px #ef4444',
-                      }} />
-                      GST Amount & Total After GST: {showGstInPdf ? 'ON' : 'OFF'}
-                    </button>
-                    <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                      {showGstInPdf
-                        ? '18% GST Amount & Total After GST will be included in PDF'
-                        : '18% GST Amount & Total After GST will be hidden in PDF'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-                  )}
-                </section>
-
-                {/* Executive KPI Stats moved under Company & PDF Settings */}
+                {/* Executive KPI Stats */}
                 {excelData.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                     <div
