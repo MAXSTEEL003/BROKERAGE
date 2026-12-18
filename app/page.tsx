@@ -1244,7 +1244,7 @@ export default function Home() {
                 </button>
               </div>
 
-              <div className="pdf-settings" style={{ marginTop: 0, paddingTop: 0, borderTop: 'none', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+              <div className="pdf-settings" style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
                 {/* Company Details Grid */}
                 <div>
                   <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>Company Header &amp; Registration</p>
