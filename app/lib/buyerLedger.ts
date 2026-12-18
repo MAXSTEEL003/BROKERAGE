@@ -107,6 +107,7 @@ export interface PaymentRecord {
 export interface BuyerDetailState {
   buyerId: string;
   buyerName: string;
+  billedTill?: string | null;
   cycles: BuyerBillingCycle[];
   ledger: BuyerLedgerEntry[];
   payments: PaymentRecord[];

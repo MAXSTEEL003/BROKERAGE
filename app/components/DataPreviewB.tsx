@@ -12,6 +12,7 @@ import {
   sanitizeFilenamePart,
 } from '../lib/billingCycles';
 import { formatDisplayDate } from '../lib/dateUtils';
+import CrossCycleMergeModal from './CrossCycleMergeModal';
 
 export interface BankDetails {
   accName: string;
@@ -55,6 +56,8 @@ interface Props {
   customQRImage?: string | null;
   showGstInPdf?: boolean;
   activeCycle: BillingCycle;
+  cycles?: BillingCycle[];
+  allCyclesTransactions?: any[];
   generatedBills: Record<string, GeneratedBillRecord>;
   onBillGenerated: (bill: GeneratedBillRecord) => void;
 }
@@ -103,8 +106,8 @@ export const buildRows = (
     const rate = isNidhiAgro
       ? '1%'
       : commissionType === 'percentage'
-      ? `${(commissionRate * 100).toFixed(2)}%`
-      : `${fixedRate}`;
+        ? `${(commissionRate * 100).toFixed(2)}%`
+        : `${fixedRate}`;
 
     const quantityNum = parseFloat(String(quantity)) || 0;
     const amountNum = parseFloat(String(amount)) || 0;
@@ -141,6 +144,7 @@ export const buildBuyerPDF = async (params: {
   showQRCode?: boolean;
   customQRImage?: string | null;
   showGstInPdf?: boolean;
+  existingDoc?: jsPDF;
 }): Promise<jsPDF> => {
   const {
     companyHeader,
@@ -156,12 +160,19 @@ export const buildBuyerPDF = async (params: {
     companyPhone,
     companyPAN,
     companyGST,
-    showQRCode = true,
+    showQRCode = false,
     customQRImage,
     showGstInPdf = true,
+    existingDoc,
   } = params;
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  let doc: jsPDF;
+  if (existingDoc) {
+    existingDoc.addPage();
+    doc = existingDoc;
+  } else {
+    doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  }
   const pageWidth = doc.internal.pageSize.getWidth();
   const marginX = 40;
   let finalY = 40;
@@ -396,7 +407,7 @@ const buildBrokerageDueListPDF = async (params: {
     includeCommissionSummary = false,
     includeGST = false,
     includeTotalAfterGST = false,
-    showQRCode = true,
+    showQRCode = false,
   } = params;
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
@@ -525,20 +536,20 @@ const buildBrokerageDueListPDF = async (params: {
 
   const columnStyles = includeCommissionColumn
     ? {
-        0: { halign: 'center', cellWidth: 24 },
-        1: { halign: 'left', cellWidth: 155 },
-        2: { halign: 'center', cellWidth: 80 },
-        3: { halign: 'right', cellWidth: 78 },
-        4: { halign: 'right', cellWidth: 98 },
-        5: { halign: 'left', cellWidth: 110 },
-      }
+      0: { halign: 'center', cellWidth: 24 },
+      1: { halign: 'left', cellWidth: 155 },
+      2: { halign: 'center', cellWidth: 80 },
+      3: { halign: 'right', cellWidth: 78 },
+      4: { halign: 'right', cellWidth: 98 },
+      5: { halign: 'left', cellWidth: 110 },
+    }
     : {
-        0: { halign: 'center', cellWidth: 28 },
-        1: { halign: 'left', cellWidth: 195 },
-        2: { halign: 'center', cellWidth: 95 },
-        3: { halign: 'right', cellWidth: 95 },
-        4: { halign: 'left', cellWidth: 132 },
-      };
+      0: { halign: 'center', cellWidth: 28 },
+      1: { halign: 'left', cellWidth: 195 },
+      2: { halign: 'center', cellWidth: 95 },
+      3: { halign: 'right', cellWidth: 95 },
+      4: { halign: 'left', cellWidth: 132 },
+    };
 
   autoTable(doc, {
     startY: finalY,
@@ -678,6 +689,8 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
   customQRImage,
   showGstInPdf = true,
   activeCycle,
+  cycles,
+  allCyclesTransactions,
   generatedBills,
   onBillGenerated,
 }) => {
@@ -686,6 +699,7 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
 
   // Buyer-list panel state
   const [showBuyerList, setShowBuyerList] = useState(false);
+  const [showMergeModal, setShowMergeModal] = useState(false);
   const [showDueListModal, setShowDueListModal] = useState(false);
   const [dueListSelectedPlaces, setDueListSelectedPlaces] = useState<string[]>(['all']);
   const [dueListPlaceSearch, setDueListPlaceSearch] = useState<string>('');
@@ -693,7 +707,7 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
   const [dueListIncludeCommissionSummary, setDueListIncludeCommissionSummary] = useState(false);
   const [dueListIncludeGST, setDueListIncludeGST] = useState(false);
   const [dueListIncludeTotalAfterGST, setDueListIncludeTotalAfterGST] = useState(false);
-  const [dueListIncludeQRCode, setDueListIncludeQRCode] = useState(true);
+  const [dueListIncludeQRCode, setDueListIncludeQRCode] = useState(false);
   const [generatingBuyer, setGeneratingBuyer] = useState<string | null>(null);
   const [doneBuyers, setDoneBuyers] = useState<Set<string>>(new Set());
   const [pdfLoading, setPdfLoading] = useState(false);
@@ -885,10 +899,9 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
     setDoneBuyers(prev => new Set(prev).add(buyer));
   };
 
-  // ── Open buyer-list panel ──
+  // ── Open enhanced flexible buyer-wise bulk generation & cross-cycle merge modal ──
   const handleGenerateAllPDFs = () => {
-    if (data.length === 0) return;
-    setShowBuyerList(true);
+    setShowMergeModal(true);
   };
 
   // ── Generate ALL pending buyers from within the panel ──
@@ -1001,13 +1014,12 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
                   background: isDone
                     ? 'rgba(16,185,129,0.08)'
                     : isGenerating
-                    ? 'rgba(59,130,246,0.12)'
-                    : 'var(--card-background,#1e293b)',
-                  border: `1px solid ${
-                    isDone ? 'rgba(16,185,129,0.25)'
+                      ? 'rgba(59,130,246,0.12)'
+                      : 'var(--card-background,#1e293b)',
+                  border: `1px solid ${isDone ? 'rgba(16,185,129,0.25)'
                     : isGenerating ? 'rgba(59,130,246,0.3)'
-                    : 'rgba(255,255,255,0.06)'
-                  }`,
+                      : 'rgba(255,255,255,0.06)'
+                    }`,
                   transition: 'all 0.2s',
                 }}>
                   {/* Bill number badge */}
@@ -1096,16 +1108,42 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
             <button
               className="export-button"
               onClick={handleGenerateAllPDFs}
-              disabled={pdfLoading || data.length === 0}
+              disabled={pdfLoading}
               style={{
                 background: pdfLoading ? '#6c757d' : '#155724',
                 cursor: pdfLoading ? 'not-allowed' : 'pointer',
-                opacity: data.length === 0 ? 0.5 : 1,
               }}
             >
               {pdfLoading ? 'Generating…' : 'Generate All Buyer PDFs'}
             </button>
+            <button
+              className="export-button"
+              onClick={() => setShowMergeModal(true)}
+              style={{ background: '#4f46e5', cursor: 'pointer' }}
+            >
+              🔀 Merge &amp; Print Across Cycles
+            </button>
           </div>
+          {showMergeModal && (
+            <CrossCycleMergeModal
+              cycles={cycles && cycles.length > 0 ? cycles : [activeCycle]}
+              activeCycle={activeCycle}
+              fallbackTransactions={allCyclesTransactions && allCyclesTransactions.length > 0 ? allCyclesTransactions : data}
+              commissionType={commissionType}
+              commissionRate={commissionRate}
+              fixedRate={fixedRate}
+              companyName={companyName}
+              bankDetails={bankDetails}
+              companyPhone={companyPhone}
+              companyPAN={companyPAN}
+              companyGST={companyGST}
+              userBillDate={userBillDate}
+              showQRCode={showQRCode}
+              customQRImage={customQRImage}
+              showGstInPdf={showGstInPdf}
+              onClose={() => setShowMergeModal(false)}
+            />
+          )}
         </div>
 
         {pdfProgress && (
@@ -1357,17 +1395,17 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
                 onClick={async () => {
                   setShowDueListModal(false);
                   const isAll = dueListSelectedPlaces.includes('all') ||
-                                dueListSelectedPlaces.length === 0 ||
-                                dueListSelectedPlaces.length === placesListForModal.length;
+                    dueListSelectedPlaces.length === 0 ||
+                    dueListSelectedPlaces.length === placesListForModal.length;
 
                   const selectedSet = new Set(dueListSelectedPlaces.map(p => p.toLowerCase()));
 
                   const filteredRows = isAll
                     ? data
                     : data.filter(row => {
-                        const p = (row['SHOP LOC'] || row['SHOP LOCATION'] || row['PLACE'] || row['LOCATION'] || row['CITY'] || row['ROAD'] || '').toString().trim().toLowerCase();
-                        return selectedSet.has(p);
-                      });
+                      const p = (row['SHOP LOC'] || row['SHOP LOCATION'] || row['PLACE'] || row['LOCATION'] || row['CITY'] || row['ROAD'] || '').toString().trim().toLowerCase();
+                      return selectedSet.has(p);
+                    });
 
                   const placeLabel = isAll
                     ? 'All Places'

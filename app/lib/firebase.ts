@@ -26,9 +26,13 @@ import {
   CycleCollectionEntriesData,
   GeneratedBillRecord,
   encodeFirestoreDocId,
+  normalizePartyName,
   buildTransactionDocId,
   computeTransactionFingerprint,
 } from './billingCycles';
+import type {
+  BulkBillingConfig,
+} from './buyerPeriodConfig';
 import type {
   BuyerBillingCycle,
   BuyerDetailState,
@@ -143,6 +147,7 @@ export interface CycleBuyerEntryDoc {
 
 const LEGACY_COLLECTION_DOC_NAME = 'collection_master_entries';
 const BATCH_CHUNK_SIZE = 400;
+export const ALL_PERIODS_KEY = 'all_periods';
 
 const RESERVED_FIRESTORE_KEY_RE = /^__.*__$/;
 
@@ -153,6 +158,7 @@ const INTERNAL_TX_KEY_MAP: Record<string, string> = {
   __sheetName: '_sheetName',
   __rowIndex: '_rowIndex',
   __missingInLatestReupload: '_missingInLatestReupload',
+  __all__: ALL_PERIODS_KEY,
 };
 
 /**
@@ -209,11 +215,12 @@ export function makeReceivedAmountMapKey(buyer: string, periodKey: string): stri
 export function parseReceivedAmountMapKey(mapKey: string): { buyer: string; periodKey: string } {
   const sepIdx = mapKey.lastIndexOf('::');
   if (sepIdx === -1) {
-    return { buyer: mapKey, periodKey: '__all__' };
+    return { buyer: mapKey, periodKey: ALL_PERIODS_KEY };
   }
+  const rawPeriod = mapKey.slice(sepIdx + 2);
   return {
     buyer: mapKey.slice(0, sepIdx),
-    periodKey: mapKey.slice(sepIdx + 2),
+    periodKey: rawPeriod === '__all__' ? ALL_PERIODS_KEY : rawPeriod,
   };
 }
 
@@ -404,7 +411,8 @@ export const subscribeToCycleCollectionEntries = (
         }
         if (entry.receivedAmountByPeriod) {
           Object.entries(entry.receivedAmountByPeriod).forEach(([periodKey, val]) => {
-            result.receivedAmountMap[makeReceivedAmountMapKey(buyer, periodKey)] = val;
+            const safePeriod = periodKey === '__all__' ? ALL_PERIODS_KEY : periodKey;
+            result.receivedAmountMap[makeReceivedAmountMapKey(buyer, safePeriod)] = val;
           });
         }
       });
@@ -455,12 +463,16 @@ export const saveCycleBuyerEntryToFirestore = async (
     if (updates.paymentMode !== undefined) payload.paymentMode = updates.paymentMode;
     if (updates.paidTillMonth !== undefined) payload.paidTillMonth = updates.paidTillMonth;
     if (updates.receivedAmount !== undefined) {
+      const safePeriodKey =
+        updates.receivedAmount.periodKey === '__all__'
+          ? ALL_PERIODS_KEY
+          : updates.receivedAmount.periodKey;
       payload.receivedAmountByPeriod = {
-        [updates.receivedAmount.periodKey]: updates.receivedAmount.val,
+        [safePeriodKey]: updates.receivedAmount.val,
       };
     }
 
-    await setDoc(docRef, payload, { merge: true });
+    await setDoc(docRef, sanitizeFirestorePayload(payload), { merge: true });
     return true;
   } catch (err) {
     console.error(`Failed to save buyer entry ${buyer} in cycle ${cycleId}:`, err);
@@ -507,7 +519,7 @@ export const saveCycleCollectionEntriesToFirestore = async (
       const batch = writeBatch(db);
       entries.slice(i, i + BATCH_CHUNK_SIZE).forEach((entry) => {
         const docRef = doc(colRef, encodeFirestoreDocId(entry.buyer));
-        batch.set(docRef, entry, { merge: true });
+        batch.set(docRef, sanitizeFirestorePayload(entry), { merge: true });
       });
       await batch.commit();
     }
@@ -600,6 +612,7 @@ export const loadBuyerDetailFromFirestore = async (
     return {
       buyerId,
       buyerName: buyerData.buyerName || buyerName,
+      billedTill: buyerData.billedTill ?? null,
       cycles,
       ledger,
       payments,
@@ -806,5 +819,203 @@ export const applyDatasetReuploadToFirestore = async (
   } catch (err) {
     console.error(`Failed to apply dataset re-upload for cycle ${cycleId}:`, err);
     return false;
+  }
+};
+
+/**
+ * Read-only fetch of transactions across multiple billing cycles from Firestore,
+ * deduplicated by canonical transaction ID/fingerprint. Never merges or mutates Firestore collections.
+ */
+export const fetchTransactionsAcrossCycles = async (cycleIds: string[]): Promise<any[]> => {
+  if (!db || cycleIds.length === 0) return [];
+  const firestore = db;
+  const seen = new Set<string>();
+  const combined: any[] = [];
+
+  await Promise.all(
+    cycleIds.map(async (cycleId) => {
+      try {
+        const snap = await getDocs(collection(firestore, 'billing_cycles', cycleId, 'transactions'));
+        const rows: any[] = [];
+        snap.forEach((d) => {
+          const data = d.data();
+          rows.push({
+            ...data,
+            __txDocId: d.id,
+            __txFingerprint: data._txFingerprint ?? data.__txFingerprint,
+            __datasetId: data._datasetId ?? data.__datasetId,
+            __sheetName: data._sheetName ?? data.__sheetName,
+            __rowIndex: data._rowIndex ?? data.__rowIndex,
+            __missingInLatestReupload: data._missingInLatestReupload ?? data.__missingInLatestReupload,
+            __sourceCycleId: cycleId,
+          });
+        });
+        rows.sort((a, b) => (a.__rowIndex ?? 0) - (b.__rowIndex ?? 0));
+        rows.forEach((r) => {
+          const key = r.__txDocId || r.__txFingerprint || computeTransactionFingerprint(r);
+          if (!seen.has(key)) {
+            seen.add(key);
+            combined.push(r);
+          }
+        });
+      } catch (err) {
+        console.warn(`Failed to fetch transactions for cycle ${cycleId}:`, (err as any)?.message || err);
+      }
+    })
+  );
+
+  return combined;
+};
+
+/**
+ * Read-only fetch of finalized generated bills across multiple billing cycles.
+ */
+export const fetchGeneratedBillsAcrossCycles = async (
+  cycleIds: string[]
+): Promise<Record<string, GeneratedBillRecord>> => {
+  if (!db || cycleIds.length === 0) return {};
+  const firestore = db;
+  const combined: Record<string, GeneratedBillRecord> = {};
+
+  await Promise.all(
+    cycleIds.map(async (cycleId) => {
+      try {
+        const snap = await getDocs(collection(firestore, 'billing_cycles', cycleId, 'generated_bills'));
+        snap.forEach((d) => {
+          const val = d.data() as GeneratedBillRecord;
+          combined[`${cycleId}::${val.id || d.id}`] = val;
+        });
+      } catch (err) {
+        console.warn(`Failed to fetch generated bills for cycle ${cycleId}:`, (err as any)?.message || err);
+      }
+    })
+  );
+
+  return combined;
+};
+
+const BULK_BILLING_CONFIG_DOC_ID = '_bulk_billing_config';
+
+export const loadBulkBillingConfigFromFirestore = async (): Promise<BulkBillingConfig | null> => {
+  if (!db) return null;
+  try {
+    const snap = await getDoc(doc(db, 'buyers', BULK_BILLING_CONFIG_DOC_ID));
+    if (!snap.exists()) return null;
+    return snap.data() as BulkBillingConfig;
+  } catch (err) {
+    console.warn('Failed to load bulk billing config from Firestore:', (err as any)?.message || err);
+    return null;
+  }
+};
+
+export const saveBulkBillingConfigToFirestore = async (config: BulkBillingConfig): Promise<boolean> => {
+  if (!db) return false;
+  try {
+    await setDoc(
+      doc(db, 'buyers', BULK_BILLING_CONFIG_DOC_ID),
+      sanitizeFirestorePayload({
+        ...config,
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn('Failed to save bulk billing config to Firestore:', (err as any)?.message || err);
+    return false;
+  }
+};
+
+export const saveBuyerBilledTillToFirestore = async (
+  buyerId: string,
+  buyerName: string,
+  billedTill: string
+): Promise<boolean> => {
+  if (!db || !buyerId) return false;
+  try {
+    await setDoc(
+      doc(db, 'buyers', buyerId),
+      sanitizeFirestorePayload({
+        buyerId,
+        buyerName,
+        billedTill,
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn(`Failed to save billedTill for ${buyerId}:`, (err as any)?.message || err);
+    return false;
+  }
+};
+
+/**
+ * Read-only fetch of collection entries across multiple billing cycles.
+ * Returns historical paidTillMonth and raw entries keyed by permanent buyerId without mutating records.
+ */
+export const fetchCollectionEntriesAcrossCycles = async (
+  cycleIds: string[]
+): Promise<{
+  entriesByCycle: Record<string, CycleBuyerEntryDoc[]>;
+  paidTillByBuyerId: Record<string, string>;
+  historicalEntries: CycleBuyerEntryDoc[];
+}> => {
+  const entriesByCycle: Record<string, CycleBuyerEntryDoc[]> = {};
+  const paidTillByBuyerId: Record<string, string> = {};
+  const historicalEntries: CycleBuyerEntryDoc[] = [];
+  if (!db || cycleIds.length === 0) {
+    return { entriesByCycle, paidTillByBuyerId, historicalEntries };
+  }
+  const firestore = db;
+
+  await Promise.all(
+    cycleIds.map(async (cycleId) => {
+      try {
+        const snap = await getDocs(collection(firestore, 'billing_cycles', cycleId, 'collection_entries'));
+        const list: CycleBuyerEntryDoc[] = [];
+        snap.forEach((d) => {
+          const entry = d.data() as CycleBuyerEntryDoc;
+          list.push(entry);
+          const buyerName = entry.buyer || d.id;
+          const buyerId = encodeFirestoreDocId(normalizePartyName(buyerName));
+          if (entry.paidTillMonth && entry.paidTillMonth.trim()) {
+            paidTillByBuyerId[buyerId] = entry.paidTillMonth.trim();
+          }
+          if (cycleId === '2026-04_2026-07') {
+            historicalEntries.push(entry);
+          }
+        });
+        entriesByCycle[cycleId] = list;
+      } catch (err) {
+        console.warn(`Failed to fetch collection entries for cycle ${cycleId}:`, (err as any)?.message || err);
+      }
+    })
+  );
+
+  return { entriesByCycle, paidTillByBuyerId, historicalEntries };
+};
+
+/**
+ * Read-only fetch of manually configured Billed Till values from top-level buyers/{buyerId} docs.
+ */
+export const fetchAllBuyerBilledTillFromFirestore = async (): Promise<Record<string, string>> => {
+  if (!db) return {};
+  try {
+    const snap = await getDocs(collection(db, 'buyers'));
+    const map: Record<string, string> = {};
+    snap.forEach((d) => {
+      if (d.id === BULK_BILLING_CONFIG_DOC_ID) return;
+      const data = d.data();
+      if (data?.billedTill && typeof data.billedTill === 'string') {
+        map[d.id] = data.billedTill;
+      }
+    });
+    return map;
+  } catch (err) {
+    console.warn('Failed to fetch buyer billedTill map:', (err as any)?.message || err);
+    return {};
   }
 };

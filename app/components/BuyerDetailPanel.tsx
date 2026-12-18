@@ -41,6 +41,7 @@ import {
   isFirebaseConfigured,
   loadBuyerDetailFromFirestore,
   recordBuyerPaymentAtomically,
+  saveBuyerBilledTillToFirestore,
   saveBuyerLedgerEntryToFirestore,
 } from '../lib/firebase';
 
@@ -94,7 +95,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
       try {
         const raw = localStorage.getItem(getBuyerLocalStorageKey(buyerId));
         if (raw) return JSON.parse(raw) as BuyerDetailState;
-      } catch {}
+      } catch { }
     }
     return {
       buyerId,
@@ -111,11 +112,15 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
     };
   });
 
-  // Persist to localStorage whenever detailState changes
+  // Persist to localStorage safely whenever detailState changes
   const saveLocalState = (next: BuyerDetailState) => {
     setDetailState(next);
     if (typeof window !== 'undefined') {
-      localStorage.setItem(getBuyerLocalStorageKey(buyerId), JSON.stringify(next));
+      try {
+        localStorage.setItem(getBuyerLocalStorageKey(buyerId), JSON.stringify(next));
+      } catch (err) {
+        console.warn('localStorage quota skipped for buyer detail:', err);
+      }
     }
   };
 
@@ -127,7 +132,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
       if (raw) {
         setDetailState(JSON.parse(raw) as BuyerDetailState);
       }
-    } catch {}
+    } catch { }
   }, [buyerId, externalLedgerTick]);
 
   // Lazy-load from Firestore once on expand
@@ -165,7 +170,9 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
             },
           };
           if (typeof window !== 'undefined') {
-            localStorage.setItem(getBuyerLocalStorageKey(buyerId), JSON.stringify(next));
+            try {
+              localStorage.setItem(getBuyerLocalStorageKey(buyerId), JSON.stringify(next));
+            } catch { }
           }
           return next;
         });
@@ -213,6 +220,24 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
   const [previewTitle, setPreviewTitle] = useState('');
   const [actionNotice, setActionNotice] = useState('');
+  const [billedTillDraft, setBilledTillDraft] = useState<string>(detailState.billedTill || '');
+
+  useEffect(() => {
+    setBilledTillDraft(detailState.billedTill || '');
+  }, [detailState.billedTill]);
+
+  const handleSaveBilledTill = async () => {
+    const cleaned = billedTillDraft.trim();
+    const next: BuyerDetailState = {
+      ...detailState,
+      billedTill: cleaned || null,
+    };
+    saveLocalState(next);
+    if (isFirebaseConfigured()) {
+      await saveBuyerBilledTillToFirestore(buyerId, buyerName, cleaned);
+    }
+    setActionNotice(cleaned ? `Saved Billed Till: ${cleaned}` : 'Cleared Billed Till');
+  };
 
   // Clean up blob URL on unmount or change
   useEffect(() => {
@@ -632,7 +657,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
       companyPhone,
       companyPAN,
       companyGST,
-      showQRCode: true,
+      showQRCode: false,
       showGstInPdf: bill.showGstInPdf,
     });
   };
@@ -973,6 +998,40 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
           <span>Original Entry (IST): <strong style={{ color: '#e2e8f0' }}>{formatKolkataTimestamp(detailState.timestamps.createdAt)}</strong></span>
           <span>Last Modified (IST): <strong style={{ color: '#e2e8f0' }}>{formatKolkataTimestamp(detailState.timestamps.updatedAt)}</strong></span>
           <span>Last Payment (IST): <strong style={{ color: '#34d399' }}>{formatKolkataTimestamp(detailState.timestamps.lastPaymentAt)}</strong></span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            Billed Till:
+            <input
+              type="text"
+              value={billedTillDraft}
+              onChange={(e) => setBilledTillDraft(e.target.value)}
+              placeholder="e.g. July 2026"
+              style={{
+                width: '105px',
+                padding: '2px 6px',
+                borderRadius: '4px',
+                border: '1px solid rgba(255,255,255,0.18)',
+                background: '#0f172a',
+                color: '#f8fafc',
+                fontSize: '11px',
+              }}
+            />
+            <button
+              type="button"
+              onClick={handleSaveBilledTill}
+              style={{
+                padding: '2px 7px',
+                borderRadius: '4px',
+                border: 'none',
+                background: '#2563eb',
+                color: '#fff',
+                fontSize: '10.5px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Save
+            </button>
+          </span>
         </div>
       </div>
 

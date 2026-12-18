@@ -33,6 +33,13 @@ import {
 } from './lib/buyerLedger';
 import { parseTransactionDate, isDateInRange } from './lib/dateUtils';
 import {
+  getCycleTransactionsFromIdb,
+  saveCycleTransactionsToIdb,
+  getAllCachedTransactionsFromIdb,
+  saveSnapshotToIdb,
+  getSnapshotFromIdb,
+} from './lib/indexedDbCache';
+import {
   isFirebaseConfigured,
   isAuthorizedAdminUid,
   subscribeToAuthState,
@@ -111,7 +118,7 @@ export default function Home() {
   const [companyPhone, setCompanyPhone] = useState('9916416995');
   const [companyPAN, setCompanyPAN] = useState('AEBPA6445G');
   const [companyGST, setCompanyGST] = useState('29AEBPA6445G2Z0');
-  const [showQRCode, setShowQRCode] = useState(true);
+  const [showQRCode, setShowQRCode] = useState(false);
   const [customQRImage, setCustomQRImage] = useState<string | null>(null);
   const [showGstInPdf, setShowGstInPdf] = useState(true);
 
@@ -210,7 +217,7 @@ export default function Home() {
           setAuthUser({ uid: user.uid, email: user.email });
           setAuthError('');
         } else {
-          signOutAdmin().catch(() => {});
+          signOutAdmin().catch(() => { });
           setAuthUser(null);
           setAuthError('This account is not authorized to access Tejas Canvassing.');
         }
@@ -231,7 +238,7 @@ export default function Home() {
           parsed.forEach((c) => mergedMap.set(c.id, c));
           setCycles(Array.from(mergedMap.values()));
         }
-      } catch {}
+      } catch { }
     }
     const storedActiveId = localStorage.getItem('brokerage_v2_activeCycleId');
     if (storedActiveId) {
@@ -284,7 +291,7 @@ export default function Home() {
         if (typeof s.commissionRate === 'number') setCommissionRate(s.commissionRate);
         if (typeof s.fixedRate === 'number') setFixedRate(s.fixedRate);
         if (s.calculationSide) setCalculationSide(s.calculationSide);
-      } catch {}
+      } catch { }
     } else if (activeCycle.settings) {
       setCommissionType(activeCycle.settings.commissionType);
       setCommissionRate(activeCycle.settings.commissionRate);
@@ -293,17 +300,27 @@ export default function Home() {
     }
     hydratedSettingsCycleRef.current = cycleId;
 
-    // Restore cached transactions for this cycle
-    let cachedRows: any[] = [];
-    const storedTx = localStorage.getItem(getCycleStorageKey(cycleId, 'transactions'));
-    if (storedTx) {
-      try {
-        const parsed = JSON.parse(storedTx);
-        if (Array.isArray(parsed)) cachedRows = parsed;
-      } catch {}
-    }
-    setExcelData(cachedRows);
-    applyRowsToLocalDerivedState(cachedRows);
+    // Restore cached transactions from IndexedDB (falling back to legacy localStorage if not yet migrated)
+    let cancelled = false;
+    let remoteDelivered = false;
+
+    const loadInitialCachedTx = async () => {
+      let cachedRows = await getCycleTransactionsFromIdb(cycleId);
+      if (!cachedRows) {
+        const storedTx = localStorage.getItem(getCycleStorageKey(cycleId, 'transactions'));
+        if (storedTx) {
+          try {
+            const parsed = JSON.parse(storedTx);
+            if (Array.isArray(parsed)) cachedRows = parsed;
+          } catch { }
+        }
+      }
+      if (cancelled || remoteDelivered || activeCycleIdRef.current !== cycleId) return;
+      const rows = cachedRows || [];
+      setExcelData(rows);
+      applyRowsToLocalDerivedState(rows);
+    };
+    loadInitialCachedTx();
 
     // Restore cached generatedBills for this cycle
     let cachedBills: Record<string, GeneratedBillRecord> = {};
@@ -311,31 +328,52 @@ export default function Home() {
     if (storedBills) {
       try {
         cachedBills = JSON.parse(storedBills) || {};
-      } catch {}
+      } catch { }
     }
     setGeneratedBills(cachedBills);
 
-    if (!authReady || !authUser || !isFirebaseConfigured()) return;
+    if (!authReady || !authUser || !isFirebaseConfigured()) {
+      return () => {
+        cancelled = true;
+      };
+    }
 
-    const unsubTx = subscribeToCycleTransactions(cycleId, (remoteRows) => {
-      if (activeCycleIdRef.current !== cycleId) return;
-      if (remoteRows.length > 0) {
-        localStorage.setItem(getCycleStorageKey(cycleId, 'transactions'), JSON.stringify(remoteRows));
-        setExcelData(remoteRows);
-        applyRowsToLocalDerivedState(remoteRows);
+    const unsubTx = subscribeToCycleTransactions(
+      cycleId,
+      (remoteRows) => {
+        if (activeCycleIdRef.current !== cycleId) return;
+        remoteDelivered = true;
+        if (remoteRows.length > 0) {
+          // Always update React state & UI first, independently of any local cache
+          setExcelData(remoteRows);
+          applyRowsToLocalDerivedState(remoteRows);
+          // Cache in IndexedDB asynchronously and remove redundant localStorage tx key
+          saveCycleTransactionsToIdb(cycleId, remoteRows)
+            .then(() => {
+              try {
+                localStorage.removeItem(getCycleStorageKey(cycleId, 'transactions'));
+              } catch { }
+            })
+            .catch(() => { });
+        }
+      },
+      (err) => {
+        if (activeCycleIdRef.current !== cycleId) return;
+        setError(`Failed to load transactions from Firestore: ${err?.message || 'Permission or network error'}`);
       }
-    });
+    );
 
     const unsubBills = subscribeToCycleGeneratedBills(cycleId, (remoteBills) => {
       if (activeCycleIdRef.current !== cycleId) return;
       setGeneratedBills((prev) => {
         const merged = { ...prev, ...remoteBills };
-        localStorage.setItem(getCycleStorageKey(cycleId, 'generatedBills'), JSON.stringify(merged));
+        safeLocalStorageSet(getCycleStorageKey(cycleId, 'generatedBills'), JSON.stringify(merged));
         return merged;
       });
     });
 
     return () => {
+      cancelled = true;
       unsubTx();
       unsubBills();
     };
@@ -401,7 +439,7 @@ export default function Home() {
       if (activeCycleIdRef.current !== targetCycleId) return prev;
       const next = { ...prev, [bill.id]: bill };
       if (isClient) {
-        localStorage.setItem(getCycleStorageKey(targetCycleId, 'generatedBills'), JSON.stringify(next));
+        safeLocalStorageSet(getCycleStorageKey(targetCycleId, 'generatedBills'), JSON.stringify(next));
       }
       return next;
     });
@@ -433,7 +471,7 @@ export default function Home() {
       }
 
       if (isClient) {
-        safeLocalStorageSet(getCycleStorageKey(targetCycleId, 'transactions'), JSON.stringify(nextRows));
+        saveCycleTransactionsToIdb(targetCycleId, nextRows).catch(() => { });
       }
 
       // Record import history on the active cycle (lightweight metadata, no embedded full-dataset snapshot)
@@ -449,8 +487,12 @@ export default function Home() {
       });
 
       if (isFirebaseConfigured()) {
-        await saveCycleTransactionsToFirestore(targetCycleId, normalized, result.mode);
-        await saveBillingCycleToFirestore(updatedCycle);
+        const txOk = await saveCycleTransactionsToFirestore(targetCycleId, normalized, result.mode);
+        const cycleOk = await saveBillingCycleToFirestore(updatedCycle);
+        if (!txOk || !cycleOk) {
+          setError('Transactions were cached locally, but Firestore sync failed. Please retry the upload.');
+          return;
+        }
       }
 
       setError('');
@@ -487,7 +529,7 @@ export default function Home() {
             }
           });
         });
-      } catch {}
+      } catch { }
     }
 
     // 2. Check cycle-level generatedBills (buyer & miller)
@@ -536,10 +578,8 @@ export default function Home() {
     const nextVersionNum = (existingBatch?.version || 1) + 1;
     let hasSnapshot = false;
     if (isClient) {
-      try {
-        localStorage.setItem(`brokerage_v2_snapshot_${datasetId}_v${nextVersionNum}`, JSON.stringify(nextDatasetRows));
-        hasSnapshot = true;
-      } catch {}
+      hasSnapshot = true;
+      saveSnapshotToIdb(`brokerage_v2_snapshot_${datasetId}_v${nextVersionNum}`, nextDatasetRows).catch(() => { });
     }
 
     const newVersionRecord: ImportVersionRecord = {
@@ -620,7 +660,7 @@ export default function Home() {
       applyRowsToLocalDerivedState(nextAllCycleRows);
     }
     if (isClient) {
-      safeLocalStorageSet(getCycleStorageKey(targetCycleId, 'transactions'), JSON.stringify(nextAllCycleRows));
+      saveCycleTransactionsToIdb(targetCycleId, nextAllCycleRows).catch(() => { });
     }
     setCycles((prev) => {
       const next = prev.map((c) => (c.id === targetCycleId ? updatedCycle : c));
@@ -633,10 +673,13 @@ export default function Home() {
     const datasetId = batch.datasetId || batch.id;
     let snapshotRows = version.snapshotRows;
     if (!snapshotRows && isClient) {
-      try {
-        const raw = localStorage.getItem(`brokerage_v2_snapshot_${datasetId}_v${version.version}`);
-        if (raw) snapshotRows = JSON.parse(raw);
-      } catch {}
+      snapshotRows = (await getSnapshotFromIdb(`brokerage_v2_snapshot_${datasetId}_v${version.version}`)) || undefined;
+      if (!snapshotRows) {
+        try {
+          const raw = localStorage.getItem(`brokerage_v2_snapshot_${datasetId}_v${version.version}`);
+          if (raw) snapshotRows = JSON.parse(raw);
+        } catch { }
+      }
     }
     if (!snapshotRows) {
       setError(`Snapshot for v${version.version} is not available in local cache.`);
@@ -656,6 +699,7 @@ export default function Home() {
     const nextAllRows = [...otherRows, ...restoredRows];
     const nowIso = new Date().toISOString();
     const nextVerNum = (batch.version || 1) + 1;
+    saveSnapshotToIdb(`brokerage_v2_snapshot_${datasetId}_v${nextVerNum}`, restoredRows).catch(() => { });
     const restoreRecord: ImportVersionRecord = {
       version: nextVerNum,
       fileName: `${version.fileName} (Restored v${version.version})`,
@@ -667,7 +711,7 @@ export default function Home() {
       ambiguousCount: 0,
       modifiedDiffs: [],
       affectedBillRefs: [],
-      snapshotRows: restoredRows,
+      hasSnapshot: true,
     };
 
     const updatedCycle: BillingCycle = {
@@ -675,12 +719,12 @@ export default function Home() {
       importHistory: (activeCycle.importHistory || []).map((b) =>
         (b.datasetId || b.id) === datasetId
           ? {
-              ...b,
-              lastUpdatedAt: nowIso,
-              transactionCount: restoredRows.length,
-              version: nextVerNum,
-              versions: [restoreRecord, ...(b.versions || [])],
-            }
+            ...b,
+            lastUpdatedAt: nowIso,
+            transactionCount: restoredRows.length,
+            version: nextVerNum,
+            versions: [restoreRecord, ...(b.versions || [])],
+          }
           : b
       ),
       updatedAt: nowIso,
@@ -699,11 +743,11 @@ export default function Home() {
       applyRowsToLocalDerivedState(nextAllRows);
     }
     if (isClient) {
-      localStorage.setItem(getCycleStorageKey(targetCycleId, 'transactions'), JSON.stringify(nextAllRows));
+      saveCycleTransactionsToIdb(targetCycleId, nextAllRows).catch(() => { });
     }
     setCycles((prev) => {
       const next = prev.map((c) => (c.id === targetCycleId ? updatedCycle : c));
-      if (isClient) localStorage.setItem('brokerage_v2_cycles', JSON.stringify(next));
+      if (isClient) safeLocalStorageSet('brokerage_v2_cycles', JSON.stringify(next));
       return next;
     });
   };
@@ -945,6 +989,24 @@ export default function Home() {
   const totalAmount = useMemo(() => calculateTotalAmount(filteredData), [filteredData]);
   const totalCommission = useMemo(() => calculateTotalCommission(filteredData), [filteredData, commissionRate, commissionType, fixedRate]);
 
+  const [otherCyclesTransactions, setOtherCyclesTransactions] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    const otherIds = cycles.filter((c) => c.id !== activeCycle.id).map((c) => c.id);
+    if (otherIds.length === 0) {
+      setOtherCyclesTransactions([]);
+      return;
+    }
+    let cancelled = false;
+    getAllCachedTransactionsFromIdb(otherIds).then((rows) => {
+      if (!cancelled) setOtherCyclesTransactions(rows);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isClient, cycles, activeCycle.id]);
+
   // Aggregate transactions across all uploaded cycles (deduplicated) for buyer-specific billing periods
   const allCyclesTransactions = useMemo(() => {
     if (!isClient) return excelData;
@@ -960,18 +1022,9 @@ export default function Home() {
       });
     };
     pushRows(excelData);
-    cycles.forEach((c) => {
-      if (c.id === activeCycle.id) return;
-      try {
-        const raw = localStorage.getItem(getCycleStorageKey(c.id, 'transactions'));
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) pushRows(parsed);
-        }
-      } catch {}
-    });
+    pushRows(otherCyclesTransactions);
     return combined;
-  }, [isClient, excelData, cycles, activeCycle.id]);
+  }, [isClient, excelData, otherCyclesTransactions]);
 
   if (isClient && !authReady) {
     return (
@@ -1103,359 +1156,361 @@ export default function Home() {
           ) : (
             <div className="card">
               <h2>Import Your Data</h2>
-            <ExcelImport
-              activeCycle={activeCycle}
-              existingTransactions={excelData}
-              onDataImport={handleDataImport}
-              onMappingExtracted={setBuyerShopLocMap}
-            />
-            {loading && <div className="loading">Importing data, please wait...</div>}
-            <div className="toggle-buttons">
-              <button onClick={() => setCalculationSide('miller')} className={calculationSide === 'miller' ? 'active' : ''}>Miller Side</button>
-              <button onClick={() => setCalculationSide('buyer')} className={calculationSide === 'buyer' ? 'active' : ''}>Buyer Side</button>
-            </div>
-
-            {error && <div className="error-alert">{error}</div>}
-
-            {/* ── PDF Settings (company name + bank details) — always loaded independently of Excel data ── */}
-            <div className="pdf-settings">
-              <p className="pdf-settings__title">PDF Settings</p>
-
-              {/* Company name */}
-              <div className="pdf-settings__row">
-                <label htmlFor="companyNameInput" className="pdf-settings__label">Company Name</label>
-                <input
-                  id="companyNameInput"
-                  type="text"
-                  value={companyName}
-                  onChange={e => setCompanyName(e.target.value)}
-                  className="pdf-settings__input"
-                />
+              <ExcelImport
+                activeCycle={activeCycle}
+                existingTransactions={excelData}
+                onDataImport={handleDataImport}
+                onMappingExtracted={setBuyerShopLocMap}
+              />
+              {loading && <div className="loading">Importing data, please wait...</div>}
+              <div className="toggle-buttons">
+                <button onClick={() => setCalculationSide('miller')} className={calculationSide === 'miller' ? 'active' : ''}>Miller Side</button>
+                <button onClick={() => setCalculationSide('buyer')} className={calculationSide === 'buyer' ? 'active' : ''}>Buyer Side</button>
               </div>
 
-              {/* Bank details */}
-              <p className="pdf-settings__subtitle">Bank Details</p>
-              <div className="pdf-settings__bank-grid">
-                {(['accName', 'accNo', 'bankName', 'ifsc', 'upi'] as const).map(field => (
-                  <div key={field} className="pdf-settings__bank-field">
-                    <label className="pdf-settings__bank-label">
-                      {field === 'accName' ? 'Acc Name' : field === 'accNo' ? 'A/C No' : field === 'bankName' ? 'Bank' : field === 'ifsc' ? 'IFSC' : 'UPI'}
-                    </label>
+              {error && <div className="error-alert">{error}</div>}
+
+              {/* ── PDF Settings (company name + bank details) — always loaded independently of Excel data ── */}
+              <div className="pdf-settings">
+                <p className="pdf-settings__title">PDF Settings</p>
+
+                {/* Company name */}
+                <div className="pdf-settings__row">
+                  <label htmlFor="companyNameInput" className="pdf-settings__label">Company Name</label>
+                  <input
+                    id="companyNameInput"
+                    type="text"
+                    value={companyName}
+                    onChange={e => setCompanyName(e.target.value)}
+                    className="pdf-settings__input"
+                  />
+                </div>
+
+                {/* Bank details */}
+                <p className="pdf-settings__subtitle">Bank Details</p>
+                <div className="pdf-settings__bank-grid">
+                  {(['accName', 'accNo', 'bankName', 'ifsc', 'upi'] as const).map(field => (
+                    <div key={field} className="pdf-settings__bank-field">
+                      <label className="pdf-settings__bank-label">
+                        {field === 'accName' ? 'Acc Name' : field === 'accNo' ? 'A/C No' : field === 'bankName' ? 'Bank' : field === 'ifsc' ? 'IFSC' : 'UPI'}
+                      </label>
+                      <input
+                        type="text"
+                        value={bankDetails[field]}
+                        onChange={e => setBankDetails(prev => ({ ...prev, [field]: e.target.value }))}
+                        className="pdf-settings__input"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Additional company details: Phone / PAN / GST */}
+                <p className="pdf-settings__subtitle">Company Details (for PDF header)</p>
+                <div className="pdf-settings__bank-grid">
+                  <div className="pdf-settings__bank-field">
+                    <label className="pdf-settings__bank-label">Phone</label>
                     <input
                       type="text"
-                      value={bankDetails[field]}
-                      onChange={e => setBankDetails(prev => ({ ...prev, [field]: e.target.value }))}
+                      value={companyPhone}
+                      onChange={e => setCompanyPhone(e.target.value)}
                       className="pdf-settings__input"
                     />
                   </div>
-                ))}
-              </div>
-
-              {/* Additional company details: Phone / PAN / GST */}
-              <p className="pdf-settings__subtitle">Company Details (for PDF header)</p>
-              <div className="pdf-settings__bank-grid">
-                <div className="pdf-settings__bank-field">
-                  <label className="pdf-settings__bank-label">Phone</label>
-                  <input
-                    type="text"
-                    value={companyPhone}
-                    onChange={e => setCompanyPhone(e.target.value)}
-                    className="pdf-settings__input"
-                  />
+                  <div className="pdf-settings__bank-field">
+                    <label className="pdf-settings__bank-label">PAN No</label>
+                    <input
+                      type="text"
+                      value={companyPAN}
+                      onChange={e => setCompanyPAN(e.target.value)}
+                      className="pdf-settings__input"
+                    />
+                  </div>
+                  <div className="pdf-settings__bank-field">
+                    <label className="pdf-settings__bank-label">GST No</label>
+                    <input
+                      type="text"
+                      value={companyGST}
+                      onChange={e => setCompanyGST(e.target.value)}
+                      className="pdf-settings__input"
+                    />
+                  </div>
                 </div>
-                <div className="pdf-settings__bank-field">
-                  <label className="pdf-settings__bank-label">PAN No</label>
-                  <input
-                    type="text"
-                    value={companyPAN}
-                    onChange={e => setCompanyPAN(e.target.value)}
-                    className="pdf-settings__input"
-                  />
-                </div>
-                <div className="pdf-settings__bank-field">
-                  <label className="pdf-settings__bank-label">GST No</label>
-                  <input
-                    type="text"
-                    value={companyGST}
-                    onChange={e => setCompanyGST(e.target.value)}
-                    className="pdf-settings__input"
-                  />
-                </div>
-              </div>
 
-              {/* QR Code Settings */}
-              <p className="pdf-settings__subtitle" style={{ marginTop: '1.25rem' }}>QR Code Settings</p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: '#f1f5f9' }}>
-                  <input
-                    type="checkbox"
-                    checked={showQRCode}
-                    onChange={e => setShowQRCode(e.target.checked)}
-                    style={{ width: '16px', height: '16px', accentColor: '#3b82f6', cursor: 'pointer' }}
-                  />
-                  Include QR Code (Scan to Pay) in PDF
-                </label>
+                {/* QR Code Settings */}
+                <p className="pdf-settings__subtitle" style={{ marginTop: '1.25rem' }}>QR Code Settings</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: '#f1f5f9' }}>
+                    <input
+                      type="checkbox"
+                      checked={showQRCode}
+                      onChange={e => setShowQRCode(e.target.checked)}
+                      style={{ width: '16px', height: '16px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                    />
+                    Include QR Code (Scan to Pay) in PDF
+                  </label>
 
-                {showQRCode && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.25rem' }}>
-                    <label
-                      style={{
-                        background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
-                        color: '#fff',
-                        padding: '6px 14px',
-                        borderRadius: '6px',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                      }}
-                    >
-                      📷 {customQRImage ? 'Change QR Image' : 'Upload Custom QR Image'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        style={{ display: 'none' }}
-                        onChange={e => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            const reader = new FileReader();
-                            reader.onloadend = () => {
-                              const res = reader.result as string;
-                              setCustomQRImage(res);
-                              if (isClient) safeLocalStorageSet('customQRImage', res);
-                            };
-                            reader.readAsDataURL(file);
-                          }
+                  {showQRCode && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.25rem' }}>
+                      <label
+                        style={{
+                          background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
+                          color: '#fff',
+                          padding: '6px 14px',
+                          borderRadius: '6px',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
                         }}
-                      />
-                    </label>
-
-                    {customQRImage && (
-                      <>
-                        <img
-                          src={customQRImage}
-                          alt="Custom QR Preview"
-                          style={{ width: '36px', height: '36px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)', objectFit: 'cover' }}
+                      >
+                        📷 {customQRImage ? 'Change QR Image' : 'Upload Custom QR Image'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          onChange={e => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              const reader = new FileReader();
+                              reader.onloadend = () => {
+                                const res = reader.result as string;
+                                setCustomQRImage(res);
+                                if (isClient) safeLocalStorageSet('customQRImage', res);
+                              };
+                              reader.readAsDataURL(file);
+                            }
+                          }}
                         />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCustomQRImage(null);
-                            localStorage.removeItem('customQRImage');
-                          }}
-                          style={{
-                            background: 'transparent',
-                            border: '1px solid rgba(239, 68, 68, 0.4)',
-                            color: '#f87171',
-                            padding: '4px 10px',
-                            borderRadius: '6px',
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Reset Default
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
+                      </label>
 
-              {/* GST Amount & Total After GST Option */}
-              <p className="pdf-settings__subtitle" style={{ marginTop: '1.25rem' }}>GST Breakdown in PDF</p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    onClick={() => setShowGstInPdf(prev => !prev)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.625rem',
-                      padding: '8px 18px',
-                      borderRadius: '8px',
-                      fontSize: '0.85rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease',
-                      border: showGstInPdf ? '1px solid rgba(16, 185, 129, 0.5)' : '1px solid rgba(239, 68, 68, 0.4)',
-                      background: showGstInPdf
-                        ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(5, 150, 105, 0.15))'
-                        : 'linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(185, 28, 28, 0.1))',
-                      color: showGstInPdf ? '#34d399' : '#f87171',
-                      boxShadow: showGstInPdf ? '0 2px 10px rgba(16, 185, 129, 0.2)' : 'none',
-                    }}
-                  >
-                    <span style={{
-                      width: '10px',
-                      height: '10px',
-                      borderRadius: '50%',
-                      backgroundColor: showGstInPdf ? '#10b981' : '#ef4444',
-                      boxShadow: showGstInPdf ? '0 0 8px #10b981' : '0 0 8px #ef4444',
-                    }} />
-                    GST Amount & Total After GST: {showGstInPdf ? 'ON' : 'OFF'}
-                  </button>
-                  <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                    {showGstInPdf
-                      ? '18% GST Amount & Total After GST will be included in PDF'
-                      : '18% GST Amount & Total After GST will be hidden in PDF'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {excelData.length > 0 && (
-              <>
-                <FilterControls
-                  millers={millers}
-                  buyers={filteredBuyers}
-                  places={places}
-                  selectedMiller={selectedMiller}
-                  selectedBuyer={selectedBuyer}
-                  commissionRate={commissionRate}
-                  commissionType={commissionType}
-                  fixedRate={fixedRate}
-                  onMillerChange={handleMillerChange}
-                  onBuyerChange={handleBuyerChange}
-                  onCommissionRateChange={setCommissionRate}
-                  onCommissionTypeChange={setCommissionType}
-                  onFixedRateChange={setFixedRate}
-                  onBillNumberChange={setUserBillNo}
-                  onBillDateChange={setUserBillDate}
-                  billNumber={userBillNo}
-                  billDate={userBillDate}
-                  periodOfBilling={periodOfBilling}
-                  onPeriodOfBillingChange={handlePeriodOfBillingChange}
-                  shopLocation={selectedShopLocation}
-                  onShopLocationChange={setSelectedShopLocation}
-                  autoMappedShopLocation={selectedBuyer !== 'all' ? buyerShopLocMap[selectedBuyer.trim()] : undefined}
-                  onDateRangeChange={handleDateRangeChange}
-                  activeCycle={activeCycle}
-                />
-
-                {/* ⚡ ENHANCED EXECUTIVE KPI STATS DASHBOARD CARDS */}
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-                  gap: '1rem',
-                  margin: '1.25rem 0',
-                  fontFamily: "'Inter', 'Segoe UI', sans-serif"
-                }}>
-                  <div style={{
-                    background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95))',
-                    border: '1px solid rgba(56, 189, 248, 0.3)',
-                    borderRadius: '12px',
-                    padding: '1rem 1.15rem',
-                    boxShadow: '0 4px 20px rgba(0,0,0,0.25)',
-                    position: 'relative',
-                    overflow: 'hidden'
-                  }}>
-                    <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #38bdf8, #3b82f6)' }} />
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>📦 Total Quantity</span>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#f8fafc', marginTop: '4px' }}>{totalQuantity.toFixed(2)} <span style={{ fontSize: '12px', fontWeight: 600, color: '#94a3b8' }}>qtl</span></div>
-                    <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
-                  </div>
-
-                  <div style={{
-                    background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95))',
-                    border: '1px solid rgba(16, 185, 129, 0.3)',
-                    borderRadius: '12px',
-                    padding: '1rem 1.15rem',
-                    boxShadow: '0 4px 20px rgba(0,0,0,0.25)',
-                    position: 'relative',
-                    overflow: 'hidden'
-                  }}>
-                    <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #10b981, #059669)' }} />
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 Total Net Amount</span>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#34d399', marginTop: '4px' }}>₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                    <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
-                  </div>
-
-                  <div style={{
-                    background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95))',
-                    border: '1px solid rgba(251, 191, 36, 0.3)',
-                    borderRadius: '12px',
-                    padding: '1rem 1.15rem',
-                    boxShadow: '0 4px 20px rgba(0,0,0,0.25)',
-                    position: 'relative',
-                    overflow: 'hidden'
-                  }}>
-                    <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #fbbf24, #d97706)' }} />
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💵 Total Commission</span>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#fbbf24', marginTop: '4px' }}>₹{totalCommission.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                    <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
-                  </div>
-                </div>
-
-                <div className="preview-wrapper">
-                  {calculationSide === 'miller' ? (
-                    <DataPreview
-                      data={filteredData}
-                      commissionRate={commissionRate}
-                      commissionType={commissionType}
-                      fixedRate={fixedRate}
-                      totalTransactions={filteredData.length}
-                      totalQuantity={totalQuantity}
-                      totalAmount={totalAmount}
-                      totalCommission={totalCommission}
-                      selectedMiller={selectedMiller}
-                      selectedBuyer={selectedBuyer}
-                      companyName={companyName}
-                      bankDetails={bankDetails}
-                      companyPhone={companyPhone}
-                      companyPAN={companyPAN}
-                      companyGST={companyGST}
-                      millerListForPanel={millerListForPanel}
-                      userBillNo={userBillNo}
-                      userBillDate={userBillDate}
-                      periodOfBilling={periodOfBilling}
-                      selectedShopLoc={selectedShopLocation}
-                      onPeriodOfBillingChange={setPeriodOfBilling}
-                      showQRCode={showQRCode}
-                      customQRImage={customQRImage}
-                      showGstInPdf={showGstInPdf}
-                      activeCycle={activeCycle}
-                      generatedBills={generatedBills}
-                      onBillGenerated={handleBillGenerated}
-                    />
-                  ) : (
-                    <DataPreviewBuyerSide
-                      data={filteredData}
-                      buyerListForPanel={buyerListForPanel}
-                      commissionRate={commissionRate}
-                      commissionType={commissionType}
-                      fixedRate={fixedRate}
-                      totalTransactions={filteredData.length}
-                      totalQuantity={totalQuantity}
-                      totalAmount={totalAmount}
-                      totalCommission={totalCommission}
-                      selectedMiller={selectedMiller}
-                      selectedBuyer={selectedBuyer}
-                      companyName={companyName}
-                      bankDetails={bankDetails}
-                      companyPhone={companyPhone}
-                      companyPAN={companyPAN}
-                      companyGST={companyGST}
-                      userBillNo={userBillNo}
-                      userBillDate={userBillDate}
-                      periodOfBilling={periodOfBilling}
-                      selectedShopLoc={selectedShopLocation}
-                      onPeriodOfBillingChange={setPeriodOfBilling}
-                      showQRCode={showQRCode}
-                      customQRImage={customQRImage}
-                      showGstInPdf={showGstInPdf}
-                      activeCycle={activeCycle}
-                      generatedBills={generatedBills}
-                      onBillGenerated={handleBillGenerated}
-                    />
+                      {customQRImage && (
+                        <>
+                          <img
+                            src={customQRImage}
+                            alt="Custom QR Preview"
+                            style={{ width: '36px', height: '36px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)', objectFit: 'cover' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomQRImage(null);
+                              localStorage.removeItem('customQRImage');
+                            }}
+                            style={{
+                              background: 'transparent',
+                              border: '1px solid rgba(239, 68, 68, 0.4)',
+                              color: '#f87171',
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Reset Default
+                          </button>
+                        </>
+                      )}
+                    </div>
                   )}
                 </div>
-              </>
-            )}
-          </div>
+
+                {/* GST Amount & Total After GST Option */}
+                <p className="pdf-settings__subtitle" style={{ marginTop: '1.25rem' }}>GST Breakdown in PDF</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowGstInPdf(prev => !prev)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.625rem',
+                        padding: '8px 18px',
+                        borderRadius: '8px',
+                        fontSize: '0.85rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        transition: 'all 0.2s ease',
+                        border: showGstInPdf ? '1px solid rgba(16, 185, 129, 0.5)' : '1px solid rgba(239, 68, 68, 0.4)',
+                        background: showGstInPdf
+                          ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(5, 150, 105, 0.15))'
+                          : 'linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(185, 28, 28, 0.1))',
+                        color: showGstInPdf ? '#34d399' : '#f87171',
+                        boxShadow: showGstInPdf ? '0 2px 10px rgba(16, 185, 129, 0.2)' : 'none',
+                      }}
+                    >
+                      <span style={{
+                        width: '10px',
+                        height: '10px',
+                        borderRadius: '50%',
+                        backgroundColor: showGstInPdf ? '#10b981' : '#ef4444',
+                        boxShadow: showGstInPdf ? '0 0 8px #10b981' : '0 0 8px #ef4444',
+                      }} />
+                      GST Amount & Total After GST: {showGstInPdf ? 'ON' : 'OFF'}
+                    </button>
+                    <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                      {showGstInPdf
+                        ? '18% GST Amount & Total After GST will be included in PDF'
+                        : '18% GST Amount & Total After GST will be hidden in PDF'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {excelData.length > 0 && (
+                <>
+                  <FilterControls
+                    millers={millers}
+                    buyers={filteredBuyers}
+                    places={places}
+                    selectedMiller={selectedMiller}
+                    selectedBuyer={selectedBuyer}
+                    commissionRate={commissionRate}
+                    commissionType={commissionType}
+                    fixedRate={fixedRate}
+                    onMillerChange={handleMillerChange}
+                    onBuyerChange={handleBuyerChange}
+                    onCommissionRateChange={setCommissionRate}
+                    onCommissionTypeChange={setCommissionType}
+                    onFixedRateChange={setFixedRate}
+                    onBillNumberChange={setUserBillNo}
+                    onBillDateChange={setUserBillDate}
+                    billNumber={userBillNo}
+                    billDate={userBillDate}
+                    periodOfBilling={periodOfBilling}
+                    onPeriodOfBillingChange={handlePeriodOfBillingChange}
+                    shopLocation={selectedShopLocation}
+                    onShopLocationChange={setSelectedShopLocation}
+                    autoMappedShopLocation={selectedBuyer !== 'all' ? buyerShopLocMap[selectedBuyer.trim()] : undefined}
+                    onDateRangeChange={handleDateRangeChange}
+                    activeCycle={activeCycle}
+                  />
+
+                  {/* ⚡ ENHANCED EXECUTIVE KPI STATS DASHBOARD CARDS */}
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                    gap: '1rem',
+                    margin: '1.25rem 0',
+                    fontFamily: "'Inter', 'Segoe UI', sans-serif"
+                  }}>
+                    <div style={{
+                      background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95))',
+                      border: '1px solid rgba(56, 189, 248, 0.3)',
+                      borderRadius: '12px',
+                      padding: '1rem 1.15rem',
+                      boxShadow: '0 4px 20px rgba(0,0,0,0.25)',
+                      position: 'relative',
+                      overflow: 'hidden'
+                    }}>
+                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #38bdf8, #3b82f6)' }} />
+                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>📦 Total Quantity</span>
+                      <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#f8fafc', marginTop: '4px' }}>{totalQuantity.toFixed(2)} <span style={{ fontSize: '12px', fontWeight: 600, color: '#94a3b8' }}>qtl</span></div>
+                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
+                    </div>
+
+                    <div style={{
+                      background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95))',
+                      border: '1px solid rgba(16, 185, 129, 0.3)',
+                      borderRadius: '12px',
+                      padding: '1rem 1.15rem',
+                      boxShadow: '0 4px 20px rgba(0,0,0,0.25)',
+                      position: 'relative',
+                      overflow: 'hidden'
+                    }}>
+                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #10b981, #059669)' }} />
+                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 Total Net Amount</span>
+                      <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#34d399', marginTop: '4px' }}>₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
+                    </div>
+
+                    <div style={{
+                      background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95))',
+                      border: '1px solid rgba(251, 191, 36, 0.3)',
+                      borderRadius: '12px',
+                      padding: '1rem 1.15rem',
+                      boxShadow: '0 4px 20px rgba(0,0,0,0.25)',
+                      position: 'relative',
+                      overflow: 'hidden'
+                    }}>
+                      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #fbbf24, #d97706)' }} />
+                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💵 Total Commission</span>
+                      <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#fbbf24', marginTop: '4px' }}>₹{totalCommission.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                      <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
+                    </div>
+                  </div>
+
+                  <div className="preview-wrapper">
+                    {calculationSide === 'miller' ? (
+                      <DataPreview
+                        data={filteredData}
+                        commissionRate={commissionRate}
+                        commissionType={commissionType}
+                        fixedRate={fixedRate}
+                        totalTransactions={filteredData.length}
+                        totalQuantity={totalQuantity}
+                        totalAmount={totalAmount}
+                        totalCommission={totalCommission}
+                        selectedMiller={selectedMiller}
+                        selectedBuyer={selectedBuyer}
+                        companyName={companyName}
+                        bankDetails={bankDetails}
+                        companyPhone={companyPhone}
+                        companyPAN={companyPAN}
+                        companyGST={companyGST}
+                        millerListForPanel={millerListForPanel}
+                        userBillNo={userBillNo}
+                        userBillDate={userBillDate}
+                        periodOfBilling={periodOfBilling}
+                        selectedShopLoc={selectedShopLocation}
+                        onPeriodOfBillingChange={setPeriodOfBilling}
+                        showQRCode={showQRCode}
+                        customQRImage={customQRImage}
+                        showGstInPdf={showGstInPdf}
+                        activeCycle={activeCycle}
+                        generatedBills={generatedBills}
+                        onBillGenerated={handleBillGenerated}
+                      />
+                    ) : (
+                      <DataPreviewBuyerSide
+                        data={filteredData}
+                        buyerListForPanel={buyerListForPanel}
+                        commissionRate={commissionRate}
+                        commissionType={commissionType}
+                        fixedRate={fixedRate}
+                        totalTransactions={filteredData.length}
+                        totalQuantity={totalQuantity}
+                        totalAmount={totalAmount}
+                        totalCommission={totalCommission}
+                        selectedMiller={selectedMiller}
+                        selectedBuyer={selectedBuyer}
+                        companyName={companyName}
+                        bankDetails={bankDetails}
+                        companyPhone={companyPhone}
+                        companyPAN={companyPAN}
+                        companyGST={companyGST}
+                        userBillNo={userBillNo}
+                        userBillDate={userBillDate}
+                        periodOfBilling={periodOfBilling}
+                        selectedShopLoc={selectedShopLocation}
+                        onPeriodOfBillingChange={setPeriodOfBilling}
+                        showQRCode={showQRCode}
+                        customQRImage={customQRImage}
+                        showGstInPdf={showGstInPdf}
+                        activeCycle={activeCycle}
+                        cycles={cycles}
+                        allCyclesTransactions={allCyclesTransactions}
+                        generatedBills={generatedBills}
+                        onBillGenerated={handleBillGenerated}
+                      />
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           )}
         </>
       ) : (
