@@ -34,6 +34,9 @@ import type {
   BulkBillingConfig,
 } from './buyerPeriodConfig';
 import type {
+  BuyerAliasRegistry,
+} from './buyerAliases';
+import type {
   BuyerBillingCycle,
   BuyerDetailState,
   BuyerLedgerEntry,
@@ -372,7 +375,7 @@ export const saveCycleTransactionsToFirestore = async (
  */
 export const subscribeToCycleCollectionEntries = (
   cycleId: string,
-  onData: (data: CycleCollectionEntriesData) => void,
+  onData: (data: CycleCollectionEntriesData, meta?: { fromCache: boolean }) => void,
   onError?: (err: Error) => void
 ) => {
   if (!db || !cycleId) return () => {};
@@ -417,7 +420,7 @@ export const subscribeToCycleCollectionEntries = (
         }
       });
 
-      onData(result);
+      onData(result, { fromCache: Boolean(snapshot.metadata?.fromCache) });
     },
     (error) => {
       console.warn(`Firestore Collection Subscription Error (${cycleId}):`, error?.message || error);
@@ -895,6 +898,111 @@ export const fetchGeneratedBillsAcrossCycles = async (
 };
 
 const BULK_BILLING_CONFIG_DOC_ID = '_bulk_billing_config';
+const BUYER_ALIASES_CONFIG_DOC_ID = '_buyer_aliases_config';
+
+export const loadBuyerAliasRegistryFromFirestore = async (): Promise<BuyerAliasRegistry | null> => {
+  if (!db) return null;
+  try {
+    const snap = await getDoc(doc(db, 'buyers', BUYER_ALIASES_CONFIG_DOC_ID));
+    if (!snap.exists()) return null;
+    const raw = snap.data() as Partial<BuyerAliasRegistry>;
+    return {
+      records: raw.records || {},
+      canonicalById: raw.canonicalById || {},
+      auditHistory: Array.isArray(raw.auditHistory) ? raw.auditHistory : [],
+      updatedAt: raw.updatedAt || new Date().toISOString(),
+    };
+  } catch (err) {
+    console.warn('Failed to load buyer alias registry from Firestore:', (err as any)?.message || err);
+    return null;
+  }
+};
+
+export const saveBuyerAliasRegistryToFirestore = async (registry: BuyerAliasRegistry): Promise<boolean> => {
+  if (!db) return false;
+  try {
+    await setDoc(
+      doc(db, 'buyers', BUYER_ALIASES_CONFIG_DOC_ID),
+      sanitizeFirestorePayload({
+        ...registry,
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn('Failed to save buyer alias registry to Firestore:', (err as any)?.message || err);
+    return false;
+  }
+};
+
+/**
+ * Safely update buyer display names on target cycle transactions (e.g. August-November)
+ * while preserving original imported buyer name (`_originalBuyerName`) and transaction IDs/fingerprints.
+ */
+export const updateCycleTransactionBuyerNamesInFirestore = async (
+  cycleId: string,
+  updates: Array<{ txDocId: string; newBuyerName: string; originalBuyerName: string }>
+): Promise<boolean> => {
+  if (!db || !cycleId || updates.length === 0) return false;
+  try {
+    const colRef = collection(db, 'billing_cycles', cycleId, 'transactions');
+    for (let i = 0; i < updates.length; i += BATCH_CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      updates.slice(i, i + BATCH_CHUNK_SIZE).forEach((u) => {
+        const ref = doc(colRef, u.txDocId);
+        batch.set(
+          ref,
+          sanitizeFirestorePayload({
+            'BUYER NAME': u.newBuyerName,
+            _buyerNorm: normalizePartyName(u.newBuyerName),
+            _originalBuyerName: u.originalBuyerName,
+          }),
+          { merge: true }
+        );
+      });
+      await batch.commit();
+    }
+    return true;
+  } catch (err) {
+    console.error(`Failed to update transaction buyer names in cycle ${cycleId}:`, err);
+    return false;
+  }
+};
+
+/**
+ * Non-destructive metadata-only update of buyer Road/Place (`SHOP LOC`) on matched
+ * cycle transactions without altering financial fields or transaction IDs.
+ */
+export const updateCycleTransactionLocationsInFirestore = async (
+  cycleId: string,
+  updates: Array<{ txDocId: string; newPlace: string }>
+): Promise<boolean> => {
+  if (!db || !cycleId || updates.length === 0) return false;
+  try {
+    const colRef = collection(db, 'billing_cycles', cycleId, 'transactions');
+    for (let i = 0; i < updates.length; i += BATCH_CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      updates.slice(i, i + BATCH_CHUNK_SIZE).forEach((u) => {
+        if (!u.txDocId) return;
+        const ref = doc(colRef, u.txDocId);
+        batch.set(
+          ref,
+          sanitizeFirestorePayload({
+            'SHOP LOC': u.newPlace,
+          }),
+          { merge: true }
+        );
+      });
+      await batch.commit();
+    }
+    return true;
+  } catch (err) {
+    console.error(`Failed to update transaction locations in cycle ${cycleId}:`, err);
+    return false;
+  }
+};
 
 export const loadBulkBillingConfigFromFirestore = async (): Promise<BulkBillingConfig | null> => {
   if (!db) return null;

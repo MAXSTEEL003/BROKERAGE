@@ -87,6 +87,8 @@ export interface BillingCycle {
   createdAt: string;
   updatedAt?: string;
   isHistorical?: boolean;
+  isJointView?: boolean;
+  sourceCycleIds?: string[];
   importHistory?: ImportBatchMeta[];
   settings?: CycleCalculationSettings;
 }
@@ -147,6 +149,8 @@ export const EMPTY_COLLECTION_ENTRIES: CycleCollectionEntriesData = {
 
 export const HISTORICAL_CYCLE_ID = '2026-04_2026-07';
 export const NEW_CYCLE_ID = '2026-08_2026-12';
+export const ALT_AUG_NOV_CYCLE_ID = '2026-08_2026-11';
+export const JOINT_CYCLE_ID = '2026-04_2026-11';
 
 export function createBillingCycleId(
   startYear: number,
@@ -206,15 +210,36 @@ export const DEFAULT_BILLING_CYCLES: BillingCycle[] = [
   },
   {
     id: NEW_CYCLE_ID,
-    name: 'August – December 2026',
+    name: 'August – November 2026',
     startMonth: 8,
     startYear: 2026,
-    endMonth: 12,
+    endMonth: 11,
     endYear: 2026,
-    periodLabel: 'August 2026 to December 2026',
-    shortLabel: '2026-Aug-Dec',
+    periodLabel: 'August 2026 to November 2026',
+    shortLabel: '2026-Aug-Nov',
     createdAt: '2026-08-01T00:00:00.000Z',
     isHistorical: false,
+    importHistory: [],
+    settings: {
+      commissionType: 'fixed',
+      commissionRate: 0.02,
+      fixedRate: 11,
+      calculationSide: 'buyer',
+    },
+  },
+  {
+    id: JOINT_CYCLE_ID,
+    name: 'April – November 2026 (Joint View)',
+    startMonth: 4,
+    startYear: 2026,
+    endMonth: 11,
+    endYear: 2026,
+    periodLabel: 'April 2026 to November 2026',
+    shortLabel: '2026-Apr-Nov',
+    createdAt: '2026-04-01T00:00:00.000Z',
+    isHistorical: false,
+    isJointView: true,
+    sourceCycleIds: [HISTORICAL_CYCLE_ID, NEW_CYCLE_ID],
     importHistory: [],
     settings: {
       commissionType: 'fixed',
@@ -243,6 +268,18 @@ export function normalizePartyName(val: unknown): string {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
+}
+
+/**
+ * Punctuation-tolerant buyer matching key (used only as a fallback when exact
+ * normalizePartyName misses due to dots/commas/punctuation in Excel exports).
+ */
+export function canonicalBuyerLookupKey(val: unknown): string {
+  return normalizePartyName(val)
+    .replace(/[.,'`"]/g, '')
+    .replace(/\s*&\s*/g, ' & ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function cleanDisplayName(val: unknown): string {

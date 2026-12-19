@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import PortalModal from './PortalModal';
+import type { BuyerPeriodBreakdownRow } from '../lib/jointView';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
@@ -79,6 +81,9 @@ interface BuyerDetailPanelProps {
     lastPaymentAt: string | null;
   };
   externalLedgerTick?: number;
+  currentCyclePayable?: number;
+  currentCycleReceived?: number;
+  periodBreakdown?: BuyerPeriodBreakdownRow[];
 }
 
 const getBuyerLocalStorageKey = (buyerId: string) => `brokerage_v2_buyer_${buyerId}`;
@@ -99,7 +104,11 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   showGstInPdf = true,
   initialTimestamps,
   externalLedgerTick = 0,
+  currentCyclePayable,
+  currentCycleReceived,
+  periodBreakdown,
 }) => {
+  const isJointView = Boolean(activeCycle.isJointView);
   const buyerId = useMemo(() => getPermanentBuyerId(buyerName), [buyerName]);
   const [activeTab, setActiveTab] = useState<'ledger' | 'cycles' | 'bills'>('bills');
   const [loading, setLoading] = useState(false);
@@ -241,6 +250,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   }, [detailState.billedTill]);
 
   const handleSaveBilledTill = async () => {
+    if (isJointView) return;
     const cleaned = billedTillDraft.trim();
     const next: BuyerDetailState = {
       ...detailState,
@@ -303,6 +313,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   };
 
   const handleSaveBillingPolicy = async () => {
+    if (isJointView) return;
     const nextPolicies = { ...bulkCfg.policies };
     if (policyType === 'global_default') {
       delete nextPolicies[buyerId];
@@ -325,6 +336,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   };
 
   const handleApplyOneTimeOverride = async () => {
+    if (isJointView) return;
     const ovObj: OneTimeBillingOverride = {
       buyerId,
       buyerName,
@@ -347,6 +359,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   };
 
   const handleRemoveOverride = async () => {
+    if (isJointView) return;
     const nextOverrides = { ...bulkCfg.overrides };
     delete nextOverrides[buyerId];
     await persistBuyerBulkCfg(
@@ -464,6 +477,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   // ── Create Buyer Billing Cycle & Bill Atomically ──
   const handleCreateBuyerCycle = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isJointView) return;
     setCycleError('');
     if (!cycleStartDate || !cycleEndDate || cycleEndDate < cycleStartDate) {
       setCycleError('End date must be on or after start date.');
@@ -590,6 +604,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   // ── Record Payment / Adjustment Atomically ──
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isJointView) return;
     const amt = parseFloat(payAmount);
     if (isNaN(amt) || amt === 0) return;
 
@@ -1122,8 +1137,9 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
             Billed Till:
             <input
               type="text"
+              disabled={isJointView}
               value={billedTillDraft}
-              onChange={(e) => setBilledTillDraft(e.target.value)}
+              onChange={(e) => !isJointView && setBilledTillDraft(e.target.value)}
               placeholder="e.g. July 2026"
               style={{
                 width: '105px',
@@ -1135,22 +1151,24 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
                 fontSize: '11px',
               }}
             />
-            <button
-              type="button"
-              onClick={handleSaveBilledTill}
-              style={{
-                padding: '2px 7px',
-                borderRadius: '4px',
-                border: 'none',
-                background: '#2563eb',
-                color: '#fff',
-                fontSize: '10.5px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Save
-            </button>
+            {!isJointView && (
+              <button
+                type="button"
+                onClick={handleSaveBilledTill}
+                style={{
+                  padding: '2px 7px',
+                  borderRadius: '4px',
+                  border: 'none',
+                  background: '#2563eb',
+                  color: '#fff',
+                  fontSize: '10.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Save
+              </button>
+            )}
           </span>
         </div>
       </div>
@@ -1180,6 +1198,77 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
         </div>
       )}
 
+      {isJointView && periodBreakdown && periodBreakdown.length > 0 && (
+        <div
+          style={{
+            background: '#1e293b',
+            border: '1px solid rgba(56, 189, 248, 0.3)',
+            borderRadius: '8px',
+            padding: '0.75rem',
+            marginBottom: '0.9rem',
+            overflowX: 'auto',
+          }}
+        >
+          <div style={{ fontSize: '12px', fontWeight: 700, color: '#93c5fd', marginBottom: '0.5rem' }}>
+            Period-Wise Breakdown — {buyerName}
+          </div>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
+            <thead>
+              <tr style={{ background: '#0f172a', color: '#94a3b8' }}>
+                <th style={{ padding: '6px 8px', textAlign: 'left' }}>Period</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Quantity</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Brokerage</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>GST</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Total Payable</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Received Amount</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Balance Due</th>
+                <th style={{ padding: '6px 8px', textAlign: 'center' }}>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {periodBreakdown.map((row) => (
+                <tr key={row.cycleId} style={{ borderTop: '1px solid rgba(148,163,184,0.12)' }}>
+                  <td style={{ padding: '6px 8px', fontWeight: 600, color: '#f8fafc' }}>{row.label}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right' }}>{row.qty.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{row.baseComm.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{row.gstAmt.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>₹{row.totalPayable.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right', color: '#60a5fa', fontWeight: 700 }}>₹{row.receivedAmt.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right', color: row.balanceDue > 0 ? '#f87171' : '#34d399', fontWeight: 700 }}>₹{row.balanceDue.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'center', fontWeight: 700, color: row.status === 'Tallied' ? '#34d399' : row.status === 'Partial' ? '#fbbf24' : '#f87171' }}>
+                    {row.status}
+                  </td>
+                </tr>
+              ))}
+              {(() => {
+                const totQty = periodBreakdown.reduce((s, r) => s + r.qty, 0);
+                const totBase = periodBreakdown.reduce((s, r) => s + r.baseComm, 0);
+                const totGst = periodBreakdown.reduce((s, r) => s + r.gstAmt, 0);
+                const totPay = periodBreakdown.reduce((s, r) => s + r.totalPayable, 0);
+                const totRecv = periodBreakdown.reduce((s, r) => s + r.receivedAmt, 0);
+                const totBal = Math.max(0, totPay - totRecv);
+                const totStatus =
+                  totRecv >= totPay - 0.01 && totPay > 0 ? 'Tallied' : totRecv > 0 ? 'Partial' : 'Unpaid';
+                return (
+                  <tr style={{ borderTop: '2px solid rgba(56,189,248,0.4)', background: 'rgba(15,23,42,0.75)', fontWeight: 800 }}>
+                    <td style={{ padding: '6px 8px', color: '#93c5fd' }}>Combined Total</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{totQty.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{totBase.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{totGst.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', color: '#fbbf24' }}>₹{totPay.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', color: '#60a5fa' }}>₹{totRecv.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', color: totBal > 0 ? '#f87171' : '#34d399' }}>₹{totBal.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', color: totStatus === 'Tallied' ? '#34d399' : totStatus === 'Partial' ? '#fbbf24' : '#f87171' }}>
+                      {totStatus}
+                    </td>
+                  </tr>
+                );
+              })()}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {/* 3. LEDGER, BILLING CYCLES AND BILL HISTORY TABS */}
       <div className="liquid-segmented-track" style={{ marginBottom: '0.9rem' }}>
         {(
@@ -1203,21 +1292,45 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
       {/* TAB 1: LEDGER */}
       {activeTab === 'ledger' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
-            <div style={{ background: '#1e293b', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(251,191,36,0.25)' }}>
-              <div style={{ fontSize: '11px', color: '#94a3b8' }}>Total Brokerage Billed</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#fbbf24' }}>₹{overallTotals.totalBilled.toFixed(2)}</div>
-            </div>
-            <div style={{ background: '#1e293b', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(16,185,129,0.25)' }}>
-              <div style={{ fontSize: '11px', color: '#94a3b8' }}>Total Payments Received</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#34d399' }}>₹{overallTotals.totalPaid.toFixed(2)}</div>
-            </div>
-            <div style={{ background: '#1e293b', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.25)' }}>
-              <div style={{ fontSize: '11px', color: '#94a3b8' }}>Total Outstanding Across Cycles</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: overallTotals.outstanding > 0 ? '#f87171' : '#34d399' }}>
-                ₹{overallTotals.outstanding.toFixed(2)}
-              </div>
-            </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.65rem' }}>
+            {(() => {
+              const curPayable = typeof currentCyclePayable === 'number' ? currentCyclePayable : cyclePreviewTotals.totalPayable;
+              const curReceived = typeof currentCycleReceived === 'number' ? currentCycleReceived : 0;
+              const curBalance = Math.max(0, Math.round((curPayable - curReceived) * 100) / 100);
+              const prevCyclesOutstanding = detailState.cycles
+                .filter((c) => c.id !== activeCycle.id)
+                .reduce((sum, c) => sum + Math.max(0, c.outstandingBalance || 0), 0);
+              const prevOutstanding =
+                prevCyclesOutstanding > 0
+                  ? Math.round(prevCyclesOutstanding * 100) / 100
+                  : Math.max(0, Math.round((overallTotals.outstanding - curBalance) * 100) / 100);
+              const overallOut = Math.round((prevOutstanding + curBalance) * 100) / 100;
+
+              return (
+                <>
+                  <div style={{ background: '#1e293b', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(148,163,184,0.25)' }}>
+                    <div style={{ fontSize: '11px', color: '#94a3b8' }}>Previous Outstanding</div>
+                    <div style={{ fontSize: '15px', fontWeight: 800, color: prevOutstanding > 0 ? '#fca5a5' : '#34d399' }}>₹{prevOutstanding.toFixed(2)}</div>
+                  </div>
+                  <div style={{ background: '#1e293b', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(251,191,36,0.25)' }}>
+                    <div style={{ fontSize: '11px', color: '#94a3b8' }}>Current Period Brokerage</div>
+                    <div style={{ fontSize: '15px', fontWeight: 800, color: '#fbbf24' }}>₹{curPayable.toFixed(2)}</div>
+                  </div>
+                  <div style={{ background: '#1e293b', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(16,185,129,0.25)' }}>
+                    <div style={{ fontSize: '11px', color: '#94a3b8' }}>Current Period Received</div>
+                    <div style={{ fontSize: '15px', fontWeight: 800, color: '#34d399' }}>₹{curReceived.toFixed(2)}</div>
+                  </div>
+                  <div style={{ background: '#1e293b', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(56,189,248,0.25)' }}>
+                    <div style={{ fontSize: '11px', color: '#94a3b8' }}>Current Period Balance</div>
+                    <div style={{ fontSize: '15px', fontWeight: 800, color: curBalance > 0 ? '#f87171' : '#34d399' }}>₹{curBalance.toFixed(2)}</div>
+                  </div>
+                  <div style={{ background: '#1e293b', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.35)' }}>
+                    <div style={{ fontSize: '11px', color: '#94a3b8' }}>Overall Outstanding</div>
+                    <div style={{ fontSize: '15px', fontWeight: 800, color: overallOut > 0 ? '#f87171' : '#34d399' }}>₹{overallOut.toFixed(2)}</div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1233,9 +1346,11 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
               </select>
             </div>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button type="button" onClick={() => setShowPaymentForm((p) => !p)} style={{ padding: '5px 10px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
-                + Record Payment / Adjustment
-              </button>
+              {!isJointView && (
+                <button type="button" onClick={() => setShowPaymentForm((p) => !p)} style={{ padding: '5px 10px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+                  + Record Payment / Adjustment
+                </button>
+              )}
               <button type="button" onClick={handleExportLedgerPDF} style={{ padding: '5px 10px', borderRadius: '6px', background: '#334155', color: '#f8fafc', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
                 PDF
               </button>
@@ -1442,28 +1557,34 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
               </select>
               <input type="number" value={ovToYear} onChange={(e) => setOvToYear(Number(e.target.value) || 2026)} style={{ width: '58px', padding: '3px', background: '#0f172a', color: '#fff', border: '1px solid #334155', borderRadius: '4px' }} />
 
-              <button type="button" onClick={handleSaveBillingPolicy} className="liquid-btn-primary liquid-btn-compact">
-                Save Billing Policy
-              </button>
-              <button type="button" onClick={handleApplyOneTimeOverride} className="liquid-btn-secondary liquid-btn-compact">
-                Apply One-Time Override
-              </button>
-              {activeOverride && (
-                <button type="button" onClick={handleRemoveOverride} className="liquid-btn-danger liquid-btn-compact">
-                  Remove Override
-                </button>
+              {!isJointView && (
+                <>
+                  <button type="button" onClick={handleSaveBillingPolicy} className="liquid-btn-primary liquid-btn-compact">
+                    Save Billing Policy
+                  </button>
+                  <button type="button" onClick={handleApplyOneTimeOverride} className="liquid-btn-secondary liquid-btn-compact">
+                    Apply One-Time Override
+                  </button>
+                  {activeOverride && (
+                    <button type="button" onClick={handleRemoveOverride} className="liquid-btn-danger liquid-btn-compact">
+                      Remove Override
+                    </button>
+                  )}
+                  <button type="button" onClick={handleResetBuyerToGlobalDefault} className="liquid-btn-secondary liquid-btn-compact">
+                    Reset to Global Default
+                  </button>
+                </>
               )}
-              <button type="button" onClick={handleResetBuyerToGlobalDefault} className="liquid-btn-secondary liquid-btn-compact">
-                Reset to Global Default
-              </button>
             </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ color: '#94a3b8' }}>Independent billing periods for <strong>{buyerName}</strong></span>
-            <button type="button" onClick={() => setShowCreateCycleForm((p) => !p)} style={{ padding: '5px 12px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
-              + Create Billing Cycle
-            </button>
+            {!isJointView && (
+              <button type="button" onClick={() => setShowCreateCycleForm((p) => !p)} style={{ padding: '5px 12px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+                + Create Billing Cycle
+              </button>
+            )}
           </div>
 
           {showCreateCycleForm && (
@@ -1604,39 +1725,36 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
         </div>
       )}
 
-      {/* In-Page PDF Preview Modal */}
-      {previewPdfUrl && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1300,
-            background: 'rgba(2, 6, 23, 0.85)',
-            display: 'flex',
-            flexDirection: 'column',
-            padding: '1rem',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', color: '#f8fafc' }}>
-            <strong>{previewTitle}</strong>
-            <button
-              type="button"
-              onClick={() => {
-                URL.revokeObjectURL(previewPdfUrl);
-                setPreviewPdfUrl(null);
-              }}
-              style={{ padding: '6px 14px', borderRadius: '6px', background: '#dc2626', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}
-            >
-              Close Preview
-            </button>
-          </div>
+      <PortalModal
+        isOpen={Boolean(previewPdfUrl)}
+        onClose={() => {
+          if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl);
+          setPreviewPdfUrl(null);
+        }}
+        title={previewTitle || 'PDF Preview'}
+        maxWidth="95vw"
+        borderColor="rgba(59, 130, 246, 0.45)"
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl);
+              setPreviewPdfUrl(null);
+            }}
+            className="liquid-btn-danger liquid-btn-compact"
+          >
+            Close Preview
+          </button>
+        }
+      >
+        {previewPdfUrl && (
           <iframe
             src={previewPdfUrl}
             title={previewTitle}
-            style={{ flex: 1, width: '100%', border: '1px solid #334155', borderRadius: '8px', background: '#fff' }}
+            style={{ width: '100%', height: '72vh', border: '1px solid #334155', borderRadius: '8px', background: '#fff' }}
           />
-        </div>
-      )}
+        )}
+      </PortalModal>
     </div>
   );
 };

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import jsPDF from 'jspdf';
 import {
   BankDetails,
@@ -850,13 +851,18 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
     );
   }, [selectedEntries, operationMode, showGstInPdf]);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
       className="liquid-glass-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Cross-Cycle Merge & Billing"
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 1400,
+        zIndex: 1000,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -1422,7 +1428,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
       </div>
 
       {previewPdfUrl && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 1500, background: 'rgba(2,6,23,0.9)', display: 'flex', flexDirection: 'column', padding: '1rem' }}>
+        <div role="dialog" aria-modal="true" aria-label="Combined PDF Preview" style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'rgba(2,6,23,0.9)', display: 'flex', flexDirection: 'column', padding: '1rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', color: '#fff' }}>
             <strong>{previewTitle}</strong>
             <button type="button" onClick={() => { URL.revokeObjectURL(previewPdfUrl); setPreviewPdfUrl(null); }} style={{ padding: '6px 14px', borderRadius: '6px', background: '#dc2626', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
@@ -1432,7 +1438,8 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
           <iframe src={previewPdfUrl} title="Combined PDF Preview" style={{ flex: 1, width: '100%', borderRadius: '8px', background: '#fff' }} />
         </div>
       )}
-    </div>
+    </div>,
+    document.body
   );
 };
 

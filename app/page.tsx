@@ -15,6 +15,8 @@ import {
   DEFAULT_BILLING_CYCLES,
   GeneratedBillRecord,
   HISTORICAL_CYCLE_ID,
+  NEW_CYCLE_ID,
+  JOINT_CYCLE_ID,
   ImportBatchMeta,
   ImportDateFilter,
   ImportVersionRecord,
@@ -26,7 +28,9 @@ import {
 import {
   BilledTransactionRef,
   ReconciliationResult,
+  RoadPlaceRepairPreview,
   applyReconciliationToCycleRows,
+  applyRoadPlaceUpdatesToRows,
 } from './lib/excelReupload';
 import {
   BuyerDetailState,
@@ -52,7 +56,16 @@ import {
   subscribeToCycleGeneratedBills,
   saveCycleGeneratedBillToFirestore,
   applyDatasetReuploadToFirestore,
+  loadBuyerAliasRegistryFromFirestore,
+  updateCycleTransactionLocationsInFirestore,
 } from './lib/firebase';
+import {
+  BuyerAliasRegistry,
+  applyBuyerAliasesToRows,
+  createEmptyBuyerAliasRegistry,
+  loadBuyerAliasRegistryFromLocalStorage,
+  saveBuyerAliasRegistryToLocalStorage,
+} from './lib/buyerAliases';
 import './styles/calculator.css';
 import './styles/DataPreview.css';
 import './styles/excel-import.css';
@@ -61,6 +74,11 @@ import './styles/DataPreviewB.css';
 export default function Home() {
   // Billing Cycle state
   const [cycles, setCycles] = useState<BillingCycle[]>(DEFAULT_BILLING_CYCLES);
+  const [buyerAliasRegistry, setBuyerAliasRegistry] = useState<BuyerAliasRegistry>(() =>
+    createEmptyBuyerAliasRegistry()
+  );
+  const buyerAliasRegistryRef = useRef(buyerAliasRegistry);
+  buyerAliasRegistryRef.current = buyerAliasRegistry;
   const [activeCycleId, setActiveCycleId] = useState<string>(HISTORICAL_CYCLE_ID);
   const activeCycleIdRef = useRef<string>(activeCycleId);
   activeCycleIdRef.current = activeCycleId;
@@ -242,7 +260,11 @@ export default function Home() {
       setAuthReady(true);
     });
 
+    // Restore buyer alias registry from localStorage
+    setBuyerAliasRegistry(loadBuyerAliasRegistryFromLocalStorage());
+
     // Restore saved billing cycles & activeCycleId
+    const defaultById = new Map(DEFAULT_BILLING_CYCLES.map((c) => [c.id, c]));
     const storedCycles = localStorage.getItem('brokerage_v2_cycles');
     if (storedCycles) {
       try {
@@ -250,7 +272,26 @@ export default function Home() {
         if (Array.isArray(parsed) && parsed.length > 0) {
           const mergedMap = new Map<string, BillingCycle>();
           DEFAULT_BILLING_CYCLES.forEach((c) => mergedMap.set(c.id, c));
-          parsed.forEach((c) => mergedMap.set(c.id, c));
+          parsed.forEach((c) => {
+            if (!c?.id) return;
+            const def = defaultById.get(c.id);
+            if (def) {
+              mergedMap.set(c.id, {
+                ...c,
+                name: def.name,
+                startMonth: def.startMonth,
+                startYear: def.startYear,
+                endMonth: def.endMonth,
+                endYear: def.endYear,
+                periodLabel: def.periodLabel,
+                shortLabel: def.shortLabel,
+                isJointView: def.isJointView,
+                sourceCycleIds: def.sourceCycleIds,
+              });
+            } else {
+              mergedMap.set(c.id, c);
+            }
+          });
           setCycles(Array.from(mergedMap.values()));
         }
       } catch { }
@@ -268,14 +309,39 @@ export default function Home() {
   // Subscribe to billing cycles in Firestore ONLY after authenticated & authorized
   useEffect(() => {
     if (!isClient || !authReady || !authUser || !isFirebaseConfigured()) return;
+    loadBuyerAliasRegistryFromFirestore().then((remoteReg) => {
+      if (remoteReg) {
+        setBuyerAliasRegistry(remoteReg);
+        saveBuyerAliasRegistryToLocalStorage(remoteReg);
+      }
+    });
+    const defaultById = new Map(DEFAULT_BILLING_CYCLES.map((c) => [c.id, c]));
     const unsub = subscribeToBillingCycles((remoteCycles) => {
       setCycles((prev) => {
         const map = new Map<string, BillingCycle>();
         DEFAULT_BILLING_CYCLES.forEach((c) => map.set(c.id, c));
         prev.forEach((c) => map.set(c.id, c));
         remoteCycles.forEach((rc) => {
+          if (!rc?.id) return;
           const existing = map.get(rc.id);
-          map.set(rc.id, existing ? { ...existing, ...rc } : rc);
+          const def = defaultById.get(rc.id);
+          const merged = existing ? { ...existing, ...rc } : rc;
+          if (def) {
+            map.set(rc.id, {
+              ...merged,
+              name: def.name,
+              startMonth: def.startMonth,
+              startYear: def.startYear,
+              endMonth: def.endMonth,
+              endYear: def.endYear,
+              periodLabel: def.periodLabel,
+              shortLabel: def.shortLabel,
+              isJointView: def.isJointView,
+              sourceCycleIds: def.sourceCycleIds,
+            });
+          } else {
+            map.set(rc.id, merged);
+          }
         });
         const next = Array.from(map.values());
         localStorage.setItem('brokerage_v2_cycles', JSON.stringify(next));
@@ -323,6 +389,106 @@ export default function Home() {
     // Restore cached transactions from IndexedDB (falling back to legacy localStorage if not yet migrated)
     let cancelled = false;
     let remoteDelivered = false;
+    setExcelData([]);
+    applyRowsToLocalDerivedState([]);
+
+    const dedupeCombinedRows = (rows: any[]): any[] => {
+      const seen = new Set<string>();
+      const out: any[] = [];
+      rows.forEach((r) => {
+        const key = r.__txDocId || r.__txFingerprint || JSON.stringify([r['DATE'], r['BUYER NAME'], r['MILLER NAME'], r['BILL NO']]);
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push(r);
+        }
+      });
+      return out;
+    };
+
+    if (activeCycle.isJointView) {
+      const sourceIds =
+        activeCycle.sourceCycleIds && activeCycle.sourceCycleIds.length > 0
+          ? activeCycle.sourceCycleIds
+          : [HISTORICAL_CYCLE_ID, NEW_CYCLE_ID];
+
+      const loadJointCached = async () => {
+        const idbRows = await getAllCachedTransactionsFromIdb(sourceIds);
+        const fallbackRows: any[] = [];
+        if (idbRows.length === 0) {
+          sourceIds.forEach((sid) => {
+            const storedTx = localStorage.getItem(getCycleStorageKey(sid, 'transactions'));
+            if (storedTx) {
+              try {
+                const parsed = JSON.parse(storedTx);
+                if (Array.isArray(parsed)) fallbackRows.push(...parsed);
+              } catch { }
+            }
+          });
+        }
+        if (cancelled || remoteDelivered || activeCycleIdRef.current !== cycleId) return;
+        const combined = dedupeCombinedRows(idbRows.length > 0 ? idbRows : fallbackRows);
+        setExcelData(combined);
+        applyRowsToLocalDerivedState(combined);
+      };
+      loadJointCached();
+
+      let mergedCachedBills: Record<string, GeneratedBillRecord> = {};
+      sourceIds.forEach((sid) => {
+        const stored = localStorage.getItem(getCycleStorageKey(sid, 'generatedBills'));
+        if (stored) {
+          try {
+            mergedCachedBills = { ...mergedCachedBills, ...(JSON.parse(stored) || {}) };
+          } catch { }
+        }
+      });
+      setGeneratedBills(mergedCachedBills);
+
+      if (!authReady || !authUser || !isFirebaseConfigured()) {
+        return () => {
+          cancelled = true;
+        };
+      }
+
+      const rowsBySource: Record<string, any[]> = {};
+      const billsBySource: Record<string, Record<string, GeneratedBillRecord>> = {};
+      const unsubs: Array<() => void> = [];
+
+      sourceIds.forEach((sid) => {
+        unsubs.push(
+          subscribeToCycleTransactions(
+            sid,
+            (remoteRows) => {
+              if (activeCycleIdRef.current !== cycleId) return;
+              remoteDelivered = true;
+              rowsBySource[sid] = remoteRows.map((r) => ({ ...r, __sourceCycleId: r.cycleId || sid }));
+              const combined = dedupeCombinedRows(Object.values(rowsBySource).flat());
+              setExcelData(combined);
+              applyRowsToLocalDerivedState(combined);
+            },
+            (err) => {
+              if (activeCycleIdRef.current !== cycleId) return;
+              setError(`Failed to load transactions from Firestore: ${err?.message || 'Permission or network error'}`);
+            }
+          )
+        );
+        unsubs.push(
+          subscribeToCycleGeneratedBills(sid, (remoteBills) => {
+            if (activeCycleIdRef.current !== cycleId) return;
+            billsBySource[sid] = remoteBills;
+            const merged = Object.values(billsBySource).reduce<Record<string, GeneratedBillRecord>>(
+              (acc, bMap) => ({ ...acc, ...bMap }),
+              {}
+            );
+            setGeneratedBills(merged);
+          })
+        );
+      });
+
+      return () => {
+        cancelled = true;
+        unsubs.forEach((u) => u());
+      };
+    }
 
     const loadInitialCachedTx = async () => {
       let cachedRows = await getCycleTransactionsFromIdb(cycleId);
@@ -336,7 +502,11 @@ export default function Home() {
         }
       }
       if (cancelled || remoteDelivered || activeCycleIdRef.current !== cycleId) return;
-      const rows = cachedRows || [];
+      const rawRows = cachedRows || [];
+      const rows =
+        cycleId === HISTORICAL_CYCLE_ID
+          ? rawRows
+          : applyBuyerAliasesToRows(rawRows, buyerAliasRegistryRef.current);
       setExcelData(rows);
       applyRowsToLocalDerivedState(rows);
     };
@@ -364,17 +534,24 @@ export default function Home() {
         if (activeCycleIdRef.current !== cycleId) return;
         remoteDelivered = true;
         if (remoteRows.length > 0) {
+          const normalizedRemote =
+            cycleId === HISTORICAL_CYCLE_ID
+              ? remoteRows
+              : applyBuyerAliasesToRows(remoteRows, buyerAliasRegistryRef.current);
           // Always update React state & UI first, independently of any local cache
-          setExcelData(remoteRows);
-          applyRowsToLocalDerivedState(remoteRows);
+          setExcelData(normalizedRemote);
+          applyRowsToLocalDerivedState(normalizedRemote);
           // Cache in IndexedDB asynchronously and remove redundant localStorage tx key
-          saveCycleTransactionsToIdb(cycleId, remoteRows)
+          saveCycleTransactionsToIdb(cycleId, normalizedRemote)
             .then(() => {
               try {
                 localStorage.removeItem(getCycleStorageKey(cycleId, 'transactions'));
               } catch { }
             })
             .catch(() => { });
+        } else {
+          setExcelData([]);
+          applyRowsToLocalDerivedState([]);
         }
       },
       (err) => {
@@ -412,9 +589,9 @@ export default function Home() {
     }
   }, [showCompanySettings, isClient]);
 
-  // Persist cycle-specific calculation settings & filter/bill inputs (only after cycle settings have hydrated)
+  // Persist cycle-specific calculation settings & filter/bill inputs (only after cycle settings have hydrated; skipped in Joint View)
   useEffect(() => {
-    if (!isClient || hydratedSettingsCycleRef.current !== activeCycle.id) return;
+    if (!isClient || hydratedSettingsCycleRef.current !== activeCycle.id || activeCycle.isJointView) return;
     safeLocalStorageSet(
       getCycleStorageKey(activeCycle.id, 'settings'),
       JSON.stringify({
@@ -490,6 +667,9 @@ export default function Home() {
 
   const handleBillGenerated = async (bill: GeneratedBillRecord) => {
     const targetCycleId = bill.cycleId;
+    if (activeCycle.isJointView || targetCycleId === JOINT_CYCLE_ID) {
+      return;
+    }
     setGeneratedBills((prev) => {
       if (activeCycleIdRef.current !== targetCycleId) return prev;
       const next = { ...prev, [bill.id]: bill };
@@ -517,8 +697,14 @@ export default function Home() {
         };
       });
 
+      // Apply approved buyer aliases for non-historical cycles while preserving __originalBuyerName
+      const normalizedWithAliases =
+        targetCycleId === HISTORICAL_CYCLE_ID
+          ? normalized
+          : applyBuyerAliasesToRows(normalized, buyerAliasRegistry);
+
       const nextRows =
-        result.mode === 'replace' ? normalized : [...excelData, ...normalized];
+        result.mode === 'replace' ? normalizedWithAliases : [...excelData, ...normalizedWithAliases];
 
       if (activeCycleIdRef.current === targetCycleId) {
         setExcelData(nextRows);
@@ -1048,7 +1234,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!isClient) return;
-    const otherIds = cycles.filter((c) => c.id !== activeCycle.id).map((c) => c.id);
+    const otherIds = cycles.filter((c) => c.id !== activeCycle.id && !c.isJointView).map((c) => c.id);
     if (otherIds.length === 0) {
       setOtherCyclesTransactions([]);
       return;
@@ -1209,6 +1395,25 @@ export default function Home() {
             onSelectCycle={handleSelectCycle}
             onCreateCycle={handleCreateCycle}
             onStartReupload={(batch) => setReuploadTargetBatch(batch)}
+            onOpenRepairDataset={() => {
+              const latest =
+                activeCycle.importHistory && activeCycle.importHistory.length > 0
+                  ? activeCycle.importHistory[activeCycle.importHistory.length - 1]
+                  : {
+                      id: `repair_${activeCycle.id}`,
+                      datasetId: activeCycle.id,
+                      fileName: 'Current Cycle Dataset',
+                      sheetNames: [],
+                      importedAt: new Date().toISOString(),
+                      totalRowsInFile: excelData.length,
+                      importedRowCount: excelData.length,
+                      outOfPeriodCount: 0,
+                      invalidDateCount: 0,
+                      duplicateSkippedCount: 0,
+                      mode: 'replace' as const,
+                    };
+              setReuploadTargetBatch(latest);
+            }}
             onRestoreVersion={handleRestoreVersion}
           />
 
@@ -1221,7 +1426,30 @@ export default function Home() {
               commissionType={commissionType}
               commissionRate={commissionRate}
               fixedRate={fixedRate}
+              buyerAliasRegistry={buyerAliasRegistry}
               onConfirmReupload={handleConfirmReupload}
+              onConfirmLocationRepair={async ({ preview }: { preview: RoadPlaceRepairPreview }) => {
+                const targetCycleId = activeCycle.id;
+                const nextRows = applyRoadPlaceUpdatesToRows(excelData, preview.updates);
+                if (activeCycleIdRef.current === targetCycleId) {
+                  setExcelData(nextRows);
+                  applyRowsToLocalDerivedState(nextRows);
+                }
+                if (isClient) {
+                  saveCycleTransactionsToIdb(targetCycleId, nextRows).catch(() => {});
+                }
+                if (isFirebaseConfigured() && preview.updates.length > 0) {
+                  const ok = await updateCycleTransactionLocationsInFirestore(
+                    targetCycleId,
+                    preview.updates
+                      .filter((u) => Boolean(u.txDocId))
+                      .map((u) => ({ txDocId: u.txDocId, newPlace: u.newPlace }))
+                  );
+                  if (!ok) {
+                    throw new Error('Failed to sync updated Road/Place values to Firestore.');
+                  }
+                }
+              }}
               onClose={() => setReuploadTargetBatch(null)}
             />
           )}
@@ -1396,6 +1624,7 @@ export default function Home() {
 
           {activeViewTab === 'collection' ? (
             <CollectionStatus
+              key={activeCycle.id}
               data={excelData}
               commissionType={commissionType}
               commissionRate={commissionRate}
@@ -1409,7 +1638,23 @@ export default function Home() {
               places={places}
               showGstInPdf={showGstInPdf}
               activeCycle={activeCycle}
+              cycles={cycles}
               allTransactions={allCyclesTransactions}
+              generatedBills={generatedBills}
+              buyerAliasRegistry={buyerAliasRegistry}
+              onBuyerAliasRegistryUpdated={(nextReg) => {
+                setBuyerAliasRegistry(nextReg);
+                saveBuyerAliasRegistryToLocalStorage(nextReg);
+              }}
+              onCycleTransactionsUpdated={(cid, updatedRows) => {
+                if (activeCycleIdRef.current === cid) {
+                  setExcelData(updatedRows);
+                  applyRowsToLocalDerivedState(updatedRows);
+                }
+                if (isClient) {
+                  saveCycleTransactionsToIdb(cid, updatedRows).catch(() => { });
+                }
+              }}
             />
           ) : (
             <div className="calculator-split-layout liquid-enter">
@@ -1422,12 +1667,18 @@ export default function Home() {
                       {excelData.length} rows
                     </span>
                   </div>
-                  <ExcelImport
-                    activeCycle={activeCycle}
-                    existingTransactions={excelData}
-                    onDataImport={handleDataImport}
-                    onMappingExtracted={setBuyerShopLocMap}
-                  />
+                  {activeCycle.isJointView ? (
+                    <div style={{ fontSize: '12px', color: '#cbd5e1', lineHeight: 1.5, padding: '0.5rem 0' }}>
+                      Joint View combines <strong>April – July 2026</strong> and <strong>August – November 2026</strong>. Switch to an individual cycle above to upload or edit Excel files.
+                    </div>
+                  ) : (
+                    <ExcelImport
+                      activeCycle={activeCycle}
+                      existingTransactions={excelData}
+                      onDataImport={handleDataImport}
+                      onMappingExtracted={setBuyerShopLocMap}
+                    />
+                  )}
                   {loading && <div className="loading">Importing data, please wait...</div>}
                   {error && <div className="error-alert">{error}</div>}
                 </section>

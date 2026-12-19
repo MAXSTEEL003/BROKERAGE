@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import '../styles/DataPreviewB.css';
@@ -930,8 +931,8 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
   return (
     <div className="data-preview">
       {/* ── Buyer-list panel overlay ── */}
-      {showBuyerList && (
-        <div style={{
+      {showBuyerList && typeof document !== 'undefined' && createPortal(
+        <div role="dialog" aria-modal="true" aria-label="Generate Buyer PDFs" style={{
           position: 'fixed', inset: 0, zIndex: 1000,
           background: 'var(--gray-900, #0f172a)',
           display: 'flex', flexDirection: 'column',
@@ -1076,7 +1077,8 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
               );
             })}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <div className="preview-header">
@@ -1206,9 +1208,9 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
         </div>
       </div>
       {/* ── Place Selector Modal for Brokerage Due List ── */}
-      {showDueListModal && (
-        <div style={{
-          position: 'fixed', inset: 0, zIndex: 2000,
+      {showDueListModal && typeof document !== 'undefined' && createPortal(
+        <div role="dialog" aria-modal="true" aria-label="Generate Brokerage Due List" style={{
+          position: 'fixed', inset: 0, zIndex: 1000,
           background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(4px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           padding: '1rem', fontFamily: "'Inter','Segoe UI',sans-serif"
@@ -1434,7 +1436,8 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
