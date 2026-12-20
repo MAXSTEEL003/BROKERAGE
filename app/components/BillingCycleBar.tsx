@@ -222,7 +222,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
       const updated = await fetchCycleRecoveryDryRun();
       setRecoveryPlan(updated);
       setRecoveryStatusMsg(
-        `Approved recovery complete: restored ${aprJulRestored} April–July entries, cleared ${augCleared} contaminated August entries${skippedStale ? `, skipped ${skippedStale} stale records` : ''}.`
+        `Approved recovery complete: restored ${aprJulRestored} April–July entries, cleared ${augCleared} contaminated August entries${skippedStale ? `, skipped ${skippedStale} stale records` : ''}. All stale local caches invalidated.`
       );
     } catch (err: any) {
       setRecoveryStatusMsg(`Recovery failed: ${err?.message || 'Unknown error'}`);

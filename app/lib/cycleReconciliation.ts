@@ -15,9 +15,11 @@ import {
   collection,
   deleteField,
   doc,
+  Firestore,
   getDoc,
   getDocs,
-  writeBatch,
+  runTransaction,
+  setDoc,
 } from 'firebase/firestore';
 import {
   ALL_PERIODS_KEY,
@@ -28,6 +30,11 @@ import {
   parseReceivedAmountMapKey,
   sanitizeFirestorePayload,
 } from './firebase';
+import {
+  clearCycleCollectionLocalCache,
+  resumeCycleCollectionWrites,
+  suspendCycleCollectionWrites,
+} from './collectionPersistence';
 
 export interface CycleInventorySnapshot {
   cycleId: string;
@@ -637,7 +644,10 @@ export function buildCycleRecoveryPlan(params: {
       const isCopiedBillNo = Boolean(d.data.customBillNo && aprCustomBill && d.data.customBillNo === aprCustomBill);
 
       const affectedFields: string[] = [];
-      if (existingAmt > 0) affectedFields.push('receivedAmountByPeriod');
+      const hasRecvKeys = Boolean(
+        d.data.receivedAmountByPeriod && Object.keys(d.data.receivedAmountByPeriod).length > 0
+      );
+      if (existingAmt > 0 || hasRecvKeys) affectedFields.push('receivedAmountByPeriod');
       if (d.data.paymentStatus === 'Received') affectedFields.push('paymentStatus');
       if (d.data.remark && d.data.remark.trim()) affectedFields.push('remark');
       if (d.data.paidTillMonth && d.data.paidTillMonth !== 'None') affectedFields.push('paidTillMonth');
@@ -872,14 +882,25 @@ export async function fetchCycleRecoveryDryRun(options?: {
  * Approval-gated, idempotent execution of the recovery plan with precondition checks.
  * Restores April-July entries and clears only contaminated payment fields in August cycles.
  */
+/**
+ * Approval-gated, idempotent, transactionally verified execution of the recovery plan.
+ * Suspends collection writes for affected cycles during execution, verifies document versions
+ * inside Firestore `runTransaction` (preventing TOCTOU race conditions), clears contaminated
+ * payment fields from August cycles (including NAVEEN & CO in August while preserving April–July),
+ * and stamps `collectionRecoveryVersion` on billing_cycles docs so stale browser sessions
+ * purge contaminated local caches automatically.
+ */
 export async function executeCycleRecoveryPlan(
-  plan: CycleRecoveryDryRunPlan
-): Promise<{ aprJulRestored: number; augCleared: number; skippedStale: number }> {
-  if (!db) {
+  plan: CycleRecoveryDryRunPlan,
+  options?: { firestoreOverride?: Firestore; concurrency?: number }
+): Promise<{ aprJulRestored: number; augCleared: number; skippedStale: number; recoveryVersion: string }> {
+  const firestore = options?.firestoreOverride || db;
+  if (!firestore) {
     throw new Error('Firebase Firestore is not configured.');
   }
-  const firestore = db;
+
   const nowIso = new Date().toISOString();
+  const concurrency = options?.concurrency ?? 10;
   let aprJulRestored = 0;
   let augCleared = 0;
   let skippedStale = 0;
@@ -891,77 +912,95 @@ export async function executeCycleRecoveryPlan(
     (c) => c.cycleId === NEW_CYCLE_ID || c.cycleId === ALT_AUG_NOV_CYCLE_ID
   );
 
-  // Precondition check: verify no document changed since dry-run
-  const checkPrecondition = async (cycleId: string, docId: string, expectedUpdatedAt?: string | null) => {
-    if (!expectedUpdatedAt) return true;
-    const snap = await getDoc(doc(firestore, 'billing_cycles', cycleId, 'collection_entries', docId));
-    if (!snap.exists()) return true;
-    const current = snap.data() as CycleBuyerEntryDoc;
-    return current.updatedAt === expectedUpdatedAt;
-  };
-
-  for (let i = 0; i < aprCorrections.length; i += 400) {
-    const batch = writeBatch(firestore);
-    let batchCount = 0;
-    for (const item of aprCorrections.slice(i, i + 400)) {
-      const ok = await checkPrecondition(HISTORICAL_CYCLE_ID, item.docId, item.expectedUpdatedAt);
-      if (!ok) {
-        skippedStale++;
-        continue;
-      }
+  suspendCycleCollectionWrites([HISTORICAL_CYCLE_ID, NEW_CYCLE_ID, ALT_AUG_NOV_CYCLE_ID]);
+  try {
+    // Transactional CAS restore for April-July entries (non-conflicting only)
+    await runWithBoundedConcurrency(aprCorrections, concurrency, async (item) => {
       const ref = doc(firestore, 'billing_cycles', HISTORICAL_CYCLE_ID, 'collection_entries', item.docId);
-      batch.set(ref, sanitizeFirestorePayload(item.restoredEntry!), { merge: true });
-      aprJulRestored++;
-      batchCount++;
-    }
-    if (batchCount > 0) await batch.commit();
-  }
-
-  for (let i = 0; i < augCorrections.length; i += 400) {
-    const batch = writeBatch(firestore);
-    let batchCount = 0;
-    for (const item of augCorrections.slice(i, i + 400)) {
-      const ok = await checkPrecondition(item.cycleId, item.docId, item.expectedUpdatedAt);
-      if (!ok) {
-        skippedStale++;
-        continue;
-      }
-      const ref = doc(firestore, 'billing_cycles', item.cycleId, 'collection_entries', item.docId);
-      const patch: Record<string, any> = {
-        buyer: item.buyerName,
-        paymentStatus: 'Not Received',
-        remark: '',
-        paidTillMonth: 'None',
-        receivedAmountByPeriod: deleteField(),
-        paymentMode: deleteField(),
-        lastPaymentAt: null,
-        updatedAt: nowIso,
-      };
-      if (item.clearCustomBillNo) {
-        patch.customBillNo = '';
-      }
-      batch.set(ref, sanitizeFirestorePayload(patch), { merge: true });
-      augCleared++;
-      batchCount++;
-    }
-    if (batchCount > 0) await batch.commit();
-  }
-
-  // Repair affected browser localStorage caches for August cycles
-  if (typeof window !== 'undefined') {
-    [NEW_CYCLE_ID, ALT_AUG_NOV_CYCLE_ID].forEach((cid) => {
-      [
-        'collection_paymentStatusMap',
-        'collection_customBillNosMap',
-        'collection_remarksMap',
-        'collection_receivedAmountMap',
-        'collection_paidTillMonthMap',
-        'collection_timestampsMap',
-      ].forEach((k) => {
-        localStorage.removeItem(getCycleStorageKey(cid, k));
+      const outcome = await runTransaction(firestore, async (tx) => {
+        const snap = await tx.get(ref);
+        if (snap.exists() && item.expectedUpdatedAt) {
+          const current = snap.data() as CycleBuyerEntryDoc;
+          if (current.updatedAt && current.updatedAt !== item.expectedUpdatedAt) {
+            return 'stale' as const;
+          }
+        }
+        tx.set(
+          ref,
+          sanitizeFirestorePayload({
+            ...item.restoredEntry!,
+            collectionRecoveryVersion: nowIso,
+            updatedAt: nowIso,
+          }),
+          { merge: true }
+        );
+        return 'applied' as const;
       });
+      if (outcome === 'applied') aprJulRestored += 1;
+      else skippedStale += 1;
     });
-  }
 
-  return { aprJulRestored, augCleared, skippedStale };
+    // Transactional CAS clear for contaminated August collection fields
+    await runWithBoundedConcurrency(augCorrections, concurrency, async (item) => {
+      const ref = doc(firestore, 'billing_cycles', item.cycleId, 'collection_entries', item.docId);
+      const outcome = await runTransaction(firestore, async (tx) => {
+        const snap = await tx.get(ref);
+        if (snap.exists() && item.expectedUpdatedAt) {
+          const current = snap.data() as CycleBuyerEntryDoc;
+          if (current.updatedAt && current.updatedAt !== item.expectedUpdatedAt) {
+            return 'stale' as const;
+          }
+        }
+        const patch: Record<string, any> = {
+          buyer: item.buyerName,
+          paymentStatus: 'Not Received',
+          remark: '',
+          paidTillMonth: 'None',
+          receivedAmountByPeriod: deleteField(),
+          paymentMode: deleteField(),
+          lastPaymentAt: null,
+          collectionRecoveryVersion: nowIso,
+          updatedAt: nowIso,
+        };
+        if (item.clearCustomBillNo) {
+          patch.customBillNo = '';
+        }
+        tx.set(ref, sanitizeFirestorePayload(patch), { merge: true });
+        return 'applied' as const;
+      });
+      if (outcome === 'applied') augCleared += 1;
+      else skippedStale += 1;
+    });
+
+    // Bump collectionRecoveryVersion on billing cycle metadata so any stale tab/browser
+    // automatically purges old localStorage caches on next snapshot or load.
+    const cyclesToStamp = new Set<string>([NEW_CYCLE_ID]);
+    if (augCorrections.some((c) => c.cycleId === ALT_AUG_NOV_CYCLE_ID)) {
+      cyclesToStamp.add(ALT_AUG_NOV_CYCLE_ID);
+    }
+    if (aprJulRestored > 0) {
+      cyclesToStamp.add(HISTORICAL_CYCLE_ID);
+    }
+    await Promise.all(
+      Array.from(cyclesToStamp).map((cid) =>
+        setDoc(
+          doc(firestore, 'billing_cycles', cid),
+          { collectionRecoveryVersion: nowIso, updatedAt: nowIso },
+          { merge: true }
+        )
+      )
+    );
+
+    // Clear current browser localStorage caches for affected August cycles and record version
+    [NEW_CYCLE_ID, ALT_AUG_NOV_CYCLE_ID].forEach((cid) => {
+      clearCycleCollectionLocalCache(cid, nowIso);
+    });
+    if (aprJulRestored > 0) {
+      clearCycleCollectionLocalCache(HISTORICAL_CYCLE_ID, nowIso);
+    }
+
+    return { aprJulRestored, augCleared, skippedStale, recoveryVersion: nowIso };
+  } finally {
+    resumeCycleCollectionWrites([HISTORICAL_CYCLE_ID, NEW_CYCLE_ID, ALT_AUG_NOV_CYCLE_ID]);
+  }
 }

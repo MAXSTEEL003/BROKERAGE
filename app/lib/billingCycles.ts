@@ -86,6 +86,7 @@ export interface BillingCycle {
   shortLabel: string;
   createdAt: string;
   updatedAt?: string;
+  collectionRecoveryVersion?: string;
   isHistorical?: boolean;
   isJointView?: boolean;
   sourceCycleIds?: string[];

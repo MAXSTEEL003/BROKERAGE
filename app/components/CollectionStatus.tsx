@@ -6,12 +6,22 @@ import {
   ALL_PERIODS_KEY,
   isFirebaseConfigured,
   subscribeToCycleCollectionEntries,
-  saveCycleCollectionEntriesToFirestore,
-  saveCycleBuyerEntryToFirestore,
+  saveCycleBuyerFieldUpdateToFirestore,
   saveBuyerLedgerEntryToFirestore,
   makeReceivedAmountMapKey,
   parseReceivedAmountMapKey,
 } from '../lib/firebase';
+import {
+  CollectionSnapshotMeta,
+  EMPTY_CYCLE_COLLECTION_DATA,
+  PendingBuyerFieldEdit,
+  ScopedCollectionEditQueue,
+  applyPendingEditsOverlay,
+  onCycleWriteSuspensionChange,
+  reconcileCollectionSnapshot,
+  reconcileCycleRecoveryVersionInLocalCache,
+  writeCycleCollectionToLocalCache,
+} from '../lib/collectionPersistence';
 import {
   BillingCycle,
   CycleCollectionEntriesData,
@@ -134,11 +144,16 @@ export const CollectionStatus: React.FC<Props> = ({
   const activeCycleIdRef = useRef(activeCycle.id);
   activeCycleIdRef.current = activeCycle.id;
   const hydratedCycleRef = useRef<string | null>(null);
+  const [stateCycleId, setStateCycleId] = useState<string>(activeCycle.id);
   const isJointView = Boolean(activeCycle.isJointView);
 
   const readCycleMap = <T,>(key: string, fallback: T): T => {
     if (typeof window === 'undefined') return fallback;
     try {
+      const cycleMeta = cycles.find((c) => c.id === activeCycle.id) || activeCycle;
+      if (cycleMeta.collectionRecoveryVersion) {
+        reconcileCycleRecoveryVersionInLocalCache(activeCycle.id, cycleMeta.collectionRecoveryVersion);
+      }
       const stored = localStorage.getItem(getCycleStorageKey(activeCycle.id, key));
       return stored ? JSON.parse(stored) : fallback;
     } catch {
@@ -218,42 +233,77 @@ export const CollectionStatus: React.FC<Props> = ({
   const [pdfIncludeRemarksCol, setPdfIncludeRemarksCol] = useState(() => getStoredBool('collection_pdfIncludeRemarksCol', true));
   const [pdfIncludeQRCode, setPdfIncludeQRCode] = useState(() => getStoredBool('collection_pdfIncludeQRCode', false));
 
-  // Persist state updates to cycle-namespaced localStorage (only after current cycle has hydrated; skipped in Joint View)
+  // Persist state updates ONLY after stateCycleId matches activeCycle.id (never during cross-cycle render)
   useEffect(() => {
-    if (typeof window !== 'undefined' && hydratedCycleRef.current === activeCycle.id && !activeCycle.isJointView) {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_paymentStatusMap'), JSON.stringify(paymentStatusMap));
     }
-  }, [paymentStatusMap, activeCycle.id, activeCycle.isJointView]);
+  }, [paymentStatusMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined' && hydratedCycleRef.current === activeCycle.id && !activeCycle.isJointView) {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_customBillNosMap'), JSON.stringify(customBillNosMap));
     }
-  }, [customBillNosMap, activeCycle.id, activeCycle.isJointView]);
+  }, [customBillNosMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined' && hydratedCycleRef.current === activeCycle.id && !activeCycle.isJointView) {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_remarksMap'), JSON.stringify(remarksMap));
     }
-  }, [remarksMap, activeCycle.id, activeCycle.isJointView]);
+  }, [remarksMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined' && hydratedCycleRef.current === activeCycle.id && !activeCycle.isJointView) {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_receivedAmountMap'), JSON.stringify(receivedAmountMap));
     }
-  }, [receivedAmountMap, activeCycle.id, activeCycle.isJointView]);
+  }, [receivedAmountMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined' && hydratedCycleRef.current === activeCycle.id && !activeCycle.isJointView) {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_paymentModeMap'), JSON.stringify(paymentModeMap));
     }
-  }, [paymentModeMap, activeCycle.id, activeCycle.isJointView]);
+  }, [paymentModeMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined' && hydratedCycleRef.current === activeCycle.id && !activeCycle.isJointView) {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_paidTillMonthMap'), JSON.stringify(paidTillMonthMap));
     }
-  }, [paidTillMonthMap, activeCycle.id, activeCycle.isJointView]);
+  }, [paidTillMonthMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined' && hydratedCycleRef.current === activeCycle.id && !activeCycle.isJointView) {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_timestampsMap'), JSON.stringify(timestampsMap));
     }
-  }, [timestampsMap, activeCycle.id, activeCycle.isJointView]);
+  }, [timestampsMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
 
   // Firebase Cloud Synchronization State
   const [syncStatus, setSyncStatus] = useState<'synced' | 'syncing' | 'local_only' | 'error'>('local_only');
@@ -277,23 +327,201 @@ export const CollectionStatus: React.FC<Props> = ({
     );
   };
 
-  const isRemoteUpdateRef = useRef(false);
-  const lastSavedPayloadRef = useRef<string>('');
-  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inFlightWritesRef = useRef<number>(0);
+  const authoritativeServerByCycleRef = useRef<Record<string, CycleCollectionEntriesData | null>>({});
+  const docUpdatedAtByCycleRef = useRef<Record<string, Record<string, string>>>({});
+  const lastSnapshotMetaByCycleRef = useRef<Record<string, CollectionSnapshotMeta>>({});
+  const paymentStatusMapRef = useRef(paymentStatusMap);
+  paymentStatusMapRef.current = paymentStatusMap;
+  const paymentModeMapRef = useRef(paymentModeMap);
+  paymentModeMapRef.current = paymentModeMap;
+  const receivedAmountMapRef = useRef(receivedAmountMap);
+  receivedAmountMapRef.current = receivedAmountMap;
+  const remarksMapRef = useRef(remarksMap);
+  remarksMapRef.current = remarksMap;
+
+  const appendIdempotentLocalLedgerEntry = useCallback((entry: BuyerLedgerEntry | null) => {
+    if (!entry || typeof window === 'undefined') return;
+    const lsKey = `brokerage_v2_buyer_${entry.buyerId}`;
+    let state: BuyerDetailState;
+    try {
+      const raw = localStorage.getItem(lsKey);
+      state = raw
+        ? (JSON.parse(raw) as BuyerDetailState)
+        : {
+            buyerId: entry.buyerId,
+            buyerName: entry.buyerName,
+            cycles: [],
+            ledger: [],
+            payments: [],
+            bills: {},
+            timestamps: {
+              createdAt: entry.recordedAt || new Date().toISOString(),
+              updatedAt: entry.recordedAt || new Date().toISOString(),
+              lastPaymentAt: entry.credit > 0 ? entry.recordedAt : null,
+            },
+          };
+    } catch {
+      state = {
+        buyerId: entry.buyerId,
+        buyerName: entry.buyerName,
+        cycles: [],
+        ledger: [],
+        payments: [],
+        bills: {},
+        timestamps: {
+          createdAt: entry.recordedAt || new Date().toISOString(),
+          updatedAt: entry.recordedAt || new Date().toISOString(),
+          lastPaymentAt: entry.credit > 0 ? entry.recordedAt : null,
+        },
+      };
+    }
+    const existingIdx = state.ledger.findIndex(
+      (e) => e.id === entry.id || (entry.idempotencyKey && e.idempotencyKey === entry.idempotencyKey)
+    );
+    const nextLedger =
+      existingIdx >= 0
+        ? state.ledger.map((e, i) => (i === existingIdx ? entry : e))
+        : [...state.ledger, entry];
+    state.ledger = recomputeLedgerRunningBalances(nextLedger);
+    state.timestamps = {
+      createdAt: state.timestamps.createdAt || entry.recordedAt,
+      updatedAt: entry.recordedAt,
+      lastPaymentAt: entry.credit > 0 ? entry.recordedAt : state.timestamps.lastPaymentAt,
+    };
+    localStorage.setItem(lsKey, JSON.stringify(state));
+    setExternalLedgerTick((t) => t + 1);
+  }, []);
+
+  const refreshSyncBadgeForCycle = useCallback((cycleId: string) => {
+    if (activeCycleIdRef.current !== cycleId) return;
+    if (!isFirebaseConfigured()) {
+      setSyncStatus('local_only');
+      setSyncErrorMessage('');
+      return;
+    }
+    const queue = editQueueRef.current;
+    const pending = queue ? queue.getPendingForCycle(cycleId) : [];
+    const failedEdit = pending.find((e) => e.status === 'failed');
+    if (failedEdit) {
+      setSyncStatus('error');
+      setSyncErrorMessage(failedEdit.error || 'Pending edit failed to sync. Click Sync to Firebase to retry.');
+      return;
+    }
+    const lastMeta = lastSnapshotMetaByCycleRef.current[cycleId];
+    if (pending.length > 0 || lastMeta?.hasPendingWrites) {
+      setSyncStatus('syncing');
+      setSyncErrorMessage('');
+      return;
+    }
+    if (lastMeta && !lastMeta.fromCache && !lastMeta.hasPendingWrites) {
+      setSyncStatus('synced');
+      setSyncErrorMessage('');
+      return;
+    }
+    setSyncStatus('local_only');
+    setSyncErrorMessage('');
+  }, []);
+
+  const editQueueRef = useRef<ScopedCollectionEditQueue | null>(null);
+  if (!editQueueRef.current) {
+    editQueueRef.current = new ScopedCollectionEditQueue({
+      saveFieldEdit: async (edit: PendingBuyerFieldEdit) => {
+        if (!isFirebaseConfigured()) {
+          return { ok: false, error: 'Firebase not configured.' };
+        }
+        return saveCycleBuyerFieldUpdateToFirestore(edit);
+      },
+      saveLedgerEntry: async (buyerId, buyerName, entry) => {
+        appendIdempotentLocalLedgerEntry(entry);
+        if (!isFirebaseConfigured()) return false;
+        return saveBuyerLedgerEntryToFirestore(buyerId, buyerName, entry);
+      },
+      onQueueChanged: () => {
+        refreshSyncBadgeForCycle(activeCycleIdRef.current);
+      },
+      onEditSucceeded: (edit, newUpdatedAt) => {
+        if (newUpdatedAt) {
+          if (!docUpdatedAtByCycleRef.current[edit.cycleId]) {
+            docUpdatedAtByCycleRef.current[edit.cycleId] = {};
+          }
+          docUpdatedAtByCycleRef.current[edit.cycleId][edit.buyer] = newUpdatedAt;
+        }
+        refreshSyncBadgeForCycle(activeCycleIdRef.current);
+      },
+      onEditFailed: (edit, error) => {
+        if (activeCycleIdRef.current === edit.cycleId) {
+          setSyncStatus('error');
+          setSyncErrorMessage(error);
+        }
+      },
+    });
+  }
+
+  useEffect(() => {
+    const queue = editQueueRef.current;
+    const unsubSuspend = onCycleWriteSuspensionChange((suspendedCycleId, suspended) => {
+      if (!suspended) return;
+      queue?.discardCycleEdits(suspendedCycleId);
+      authoritativeServerByCycleRef.current[suspendedCycleId] = null;
+      if (activeCycleIdRef.current === suspendedCycleId) {
+        setPaymentStatusMap({});
+        setCustomBillNosMap({});
+        setRemarksMap({});
+        setReceivedAmountMap({});
+        setPaymentModeMap({});
+        setPaidTillMonthMap({});
+        setTimestampsMap({});
+      }
+    });
+    return () => {
+      unsubSuspend();
+      queue?.dispose();
+    };
+  }, []);
+
+  // Automatically invalidate stale localStorage caches whenever a cycle receives a newer
+  // server-side `collectionRecoveryVersion` (prevents older open tabs or stale caches
+  // from resurrecting recovered data).
+  useEffect(() => {
+    const targetIds = activeCycle.isJointView
+      ? activeCycle.sourceCycleIds && activeCycle.sourceCycleIds.length > 0
+        ? activeCycle.sourceCycleIds
+        : [HISTORICAL_CYCLE_ID, NEW_CYCLE_ID]
+      : [activeCycle.id];
+
+    targetIds.forEach((cid) => {
+      const meta = cycles.find((c) => c.id === cid) || (cid === activeCycle.id ? activeCycle : undefined);
+      if (meta?.collectionRecoveryVersion) {
+        const purged = reconcileCycleRecoveryVersionInLocalCache(cid, meta.collectionRecoveryVersion);
+        if (purged) {
+          editQueueRef.current?.discardCycleEdits(cid);
+          authoritativeServerByCycleRef.current[cid] = null;
+          if (!activeCycle.isJointView && activeCycleIdRef.current === cid) {
+            setPaymentStatusMap({});
+            setCustomBillNosMap({});
+            setRemarksMap({});
+            setReceivedAmountMap({});
+            setPaymentModeMap({});
+            setPaidTillMonthMap({});
+            setTimestampsMap({});
+          }
+        }
+      }
+    });
+  }, [cycles, activeCycle.id, activeCycle.isJointView, activeCycle.sourceCycleIds, activeCycle.collectionRecoveryVersion]);
 
   // Reset state to the newly selected cycle's cache and subscribe to its Firestore collection_entries
+  // NEVER merges full state maps across cycles or overrides authoritative empty server maps.
   useEffect(() => {
-    if (syncTimerRef.current) {
-      clearTimeout(syncTimerRef.current);
-      syncTimerRef.current = null;
-    }
-
     const cycleId = activeCycle.id;
 
     const readMapForCycle = <T,>(cid: string, key: string, fallback: T): T => {
       if (typeof window === 'undefined') return fallback;
       try {
+        const cycleMeta = cycles.find((c) => c.id === cid);
+        if (cycleMeta?.collectionRecoveryVersion) {
+          reconcileCycleRecoveryVersionInLocalCache(cid, cycleMeta.collectionRecoveryVersion);
+        }
         const stored = localStorage.getItem(getCycleStorageKey(cid, key));
         return stored ? (JSON.parse(stored) as T) : fallback;
       } catch {
@@ -380,7 +608,6 @@ export const CollectionStatus: React.FC<Props> = ({
 
       const initialMerged = mergeSourceEntries(initialBySource);
       setSourceEntriesByCycle(initialBySource);
-      isRemoteUpdateRef.current = true;
       setPaymentStatusMap(initialMerged.paymentStatusMap);
       setCustomBillNosMap(initialMerged.customBillNosMap);
       setRemarksMap(initialMerged.remarksMap);
@@ -391,7 +618,7 @@ export const CollectionStatus: React.FC<Props> = ({
       setExpandedBuyer(null);
       setSelectedMonths(['all']);
       hydratedCycleRef.current = cycleId;
-      lastSavedPayloadRef.current = JSON.stringify({ cycleId, ...initialMerged });
+      setStateCycleId(cycleId);
 
       if (!isFirebaseConfigured()) {
         setSyncStatus('local_only');
@@ -400,22 +627,44 @@ export const CollectionStatus: React.FC<Props> = ({
 
       setSyncStatus('syncing');
       const liveBySource: Record<string, CycleCollectionEntriesData> = { ...initialBySource };
+      const metaBySource: Record<string, CollectionSnapshotMeta> = {};
       const unsubs = sourceIds.map((sid) =>
         subscribeToCycleCollectionEntries(
           sid,
-          (remoteData) => {
+          (remoteData, meta) => {
             if (activeCycleIdRef.current !== cycleId) return;
-            liveBySource[sid] = remoteData;
+            const snapMeta: CollectionSnapshotMeta = meta || { fromCache: false, hasPendingWrites: false };
+            metaBySource[sid] = snapMeta;
+
+            const rec = reconcileCollectionSnapshot({
+              cycleId: sid,
+              authoritativeServerData: authoritativeServerByCycleRef.current[sid] ?? null,
+              incomingSnapshotData: remoteData,
+              meta: snapMeta,
+              pendingEdits: editQueueRef.current?.getPendingForCycle(sid) || [],
+            });
+            if (rec.ignoredStaleCache) return;
+
+            authoritativeServerByCycleRef.current[sid] = rec.nextAuthoritativeServerData;
+            if (!snapMeta.fromCache) {
+              writeCycleCollectionToLocalCache(sid, rec.displayedData);
+            }
+            liveBySource[sid] = rec.displayedData;
             setSourceEntriesByCycle({ ...liveBySource });
+
             const merged = mergeSourceEntries(liveBySource);
-            isRemoteUpdateRef.current = true;
             setPaymentStatusMap(merged.paymentStatusMap);
             setCustomBillNosMap(merged.customBillNosMap);
             setRemarksMap(merged.remarksMap);
             setReceivedAmountMap(merged.receivedAmountMap);
             setPaymentModeMap(merged.paymentModeMap);
             setPaidTillMonthMap(merged.paidTillMonthMap);
-            setSyncStatus('synced');
+
+            const allConfirmed = sourceIds.every((id) => {
+              const m = metaBySource[id];
+              return m && !m.fromCache && !m.hasPendingWrites;
+            });
+            setSyncStatus(allConfirmed ? 'synced' : 'syncing');
             setSyncErrorMessage('');
           },
           (err) => {
@@ -429,40 +678,31 @@ export const CollectionStatus: React.FC<Props> = ({
 
       return () => {
         unsubs.forEach((u) => u());
-        if (syncTimerRef.current) {
-          clearTimeout(syncTimerRef.current);
-          syncTimerRef.current = null;
-        }
       };
     }
 
-    const initialStatus = readCycleMap<Record<string, 'Received' | 'Not Received'>>('collection_paymentStatusMap', {});
-    const initialBills = readCycleMap<Record<string, string>>('collection_customBillNosMap', {});
-    const initialRemarks = readCycleMap<Record<string, string>>('collection_remarksMap', {});
-    const initialRecv = readCycleMap<Record<string, string>>('collection_receivedAmountMap', {});
-    const initialMode = readCycleMap<Record<string, 'CHQEE' | 'CASH'>>('collection_paymentModeMap', {});
-    const initialPaidTill = readCycleMap<Record<string, string>>('collection_paidTillMonthMap', {});
+    const cyclePending = editQueueRef.current?.getPendingForCycle(cycleId) || [];
+    const cachedBase: CycleCollectionEntriesData = {
+      paymentStatusMap: readCycleMap('collection_paymentStatusMap', {}),
+      customBillNosMap: readCycleMap('collection_customBillNosMap', {}),
+      remarksMap: readCycleMap('collection_remarksMap', {}),
+      receivedAmountMap: readCycleMap('collection_receivedAmountMap', {}),
+      paymentModeMap: readCycleMap('collection_paymentModeMap', {}),
+      paidTillMonthMap: readCycleMap('collection_paidTillMonthMap', {}),
+    };
+    const initialDisplayed = applyPendingEditsOverlay(cachedBase, cyclePending, cycleId);
 
-    isRemoteUpdateRef.current = true;
-    setPaymentStatusMap(initialStatus);
-    setCustomBillNosMap(initialBills);
-    setRemarksMap(initialRemarks);
-    setReceivedAmountMap(initialRecv);
-    setPaymentModeMap(initialMode);
-    setPaidTillMonthMap(initialPaidTill);
+    setPaymentStatusMap(initialDisplayed.paymentStatusMap);
+    setCustomBillNosMap(initialDisplayed.customBillNosMap);
+    setRemarksMap(initialDisplayed.remarksMap);
+    setReceivedAmountMap(initialDisplayed.receivedAmountMap);
+    setPaymentModeMap(initialDisplayed.paymentModeMap);
+    setPaidTillMonthMap(initialDisplayed.paidTillMonthMap);
     setTimestampsMap(readCycleMap('collection_timestampsMap', {}));
     setExpandedBuyer(null);
     setSelectedMonths(readCycleMap<string[]>('collection_selectedMonths', ['all']));
     hydratedCycleRef.current = cycleId;
-    lastSavedPayloadRef.current = JSON.stringify({
-      cycleId,
-      paymentStatusMap: initialStatus,
-      customBillNosMap: initialBills,
-      remarksMap: initialRemarks,
-      receivedAmountMap: initialRecv,
-      paymentModeMap: initialMode,
-      paidTillMonthMap: initialPaidTill,
-    });
+    setStateCycleId(cycleId);
 
     if (!isFirebaseConfigured()) {
       setSyncStatus('local_only');
@@ -473,33 +713,46 @@ export const CollectionStatus: React.FC<Props> = ({
     const unsubscribe = subscribeToCycleCollectionEntries(
       cycleId,
       (remoteData, meta) => {
-        // Guard against stale snapshot arriving after user switched cycles
         if (activeCycleIdRef.current !== cycleId) return;
-
-        // If a local save is pending/in-flight or this is an offline/cached snapshot, preserve unsynchronized local edits
-        const preserveLocalEdits = Boolean(
-          syncTimerRef.current !== null ||
-          inFlightWritesRef.current > 0 ||
-          meta?.fromCache
-        );
-
-        const applyRemoteOrMerge = <T extends Record<string, any>>(prev: T, remote: T): T => {
-          const next = preserveLocalEdits ? ({ ...remote, ...prev } as T) : remote;
-          return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
-        };
-
-        isRemoteUpdateRef.current = true;
-        if (!preserveLocalEdits) {
-          lastSavedPayloadRef.current = JSON.stringify({ cycleId, ...remoteData });
+        const snapMeta: CollectionSnapshotMeta = meta || { fromCache: false, hasPendingWrites: false };
+        lastSnapshotMetaByCycleRef.current[cycleId] = snapMeta;
+        if (snapMeta.docUpdatedAtByBuyer) {
+          docUpdatedAtByCycleRef.current[cycleId] = {
+            ...(docUpdatedAtByCycleRef.current[cycleId] || {}),
+            ...snapMeta.docUpdatedAtByBuyer,
+          };
         }
-        setPaymentStatusMap(prev => applyRemoteOrMerge(prev, remoteData.paymentStatusMap));
-        setCustomBillNosMap(prev => applyRemoteOrMerge(prev, remoteData.customBillNosMap));
-        setRemarksMap(prev => applyRemoteOrMerge(prev, remoteData.remarksMap));
-        setReceivedAmountMap(prev => applyRemoteOrMerge(prev, remoteData.receivedAmountMap));
-        setPaymentModeMap(prev => applyRemoteOrMerge(prev, remoteData.paymentModeMap));
-        setPaidTillMonthMap(prev => applyRemoteOrMerge(prev, remoteData.paidTillMonthMap));
-        setSyncStatus('synced');
-        setSyncErrorMessage('');
+
+        const rec = reconcileCollectionSnapshot({
+          cycleId,
+          authoritativeServerData: authoritativeServerByCycleRef.current[cycleId] ?? null,
+          incomingSnapshotData: remoteData,
+          meta: snapMeta,
+          pendingEdits: editQueueRef.current?.getPendingForCycle(cycleId) || [],
+        });
+
+        if (rec.ignoredStaleCache) {
+          refreshSyncBadgeForCycle(cycleId);
+          return;
+        }
+
+        authoritativeServerByCycleRef.current[cycleId] = rec.nextAuthoritativeServerData;
+        setPaymentStatusMap(rec.displayedData.paymentStatusMap);
+        setCustomBillNosMap(rec.displayedData.customBillNosMap);
+        setRemarksMap(rec.displayedData.remarksMap);
+        setReceivedAmountMap(rec.displayedData.receivedAmountMap);
+        setPaymentModeMap(rec.displayedData.paymentModeMap);
+        setPaidTillMonthMap(rec.displayedData.paidTillMonthMap);
+
+        // Once confirmed server state arrives, update localStorage cleanly so deleted/recovered keys vanish
+        if (!snapMeta.fromCache && !snapMeta.hasPendingWrites) {
+          writeCycleCollectionToLocalCache(cycleId, rec.displayedData);
+        }
+
+        setSyncStatus(rec.syncStatus);
+        if (rec.syncStatus !== 'error') {
+          setSyncErrorMessage('');
+        }
       },
       (err) => {
         if (activeCycleIdRef.current !== cycleId) return;
@@ -511,77 +764,8 @@ export const CollectionStatus: React.FC<Props> = ({
 
     return () => {
       unsubscribe();
-      if (syncTimerRef.current) {
-        clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
-      }
     };
-  }, [activeCycle.id]);
-
-  // ⚡ AUTOMATIC REAL-TIME CLOUD AUTO-SYNC (Debounced Background Save, Cycle-Locked)
-  const isInitialSyncMount = useRef(true);
-
-  useEffect(() => {
-    if (isInitialSyncMount.current) {
-      isInitialSyncMount.current = false;
-      return;
-    }
-
-    if (isRemoteUpdateRef.current) {
-      isRemoteUpdateRef.current = false;
-      return;
-    }
-
-    if (activeCycle.isJointView) return;
-    if (!isFirebaseConfigured()) return;
-
-    const targetCycleId = activeCycle.id;
-    const payload = {
-      paymentStatusMap,
-      customBillNosMap,
-      remarksMap,
-      receivedAmountMap,
-      paymentModeMap,
-      paidTillMonthMap,
-    };
-    const currentPayloadStr = JSON.stringify({ cycleId: targetCycleId, ...payload });
-
-    if (lastSavedPayloadRef.current === currentPayloadStr) {
-      return;
-    }
-
-    if (syncTimerRef.current) {
-      clearTimeout(syncTimerRef.current);
-    }
-
-    syncTimerRef.current = setTimeout(async () => {
-      syncTimerRef.current = null;
-      // Never write stale state if cycle changed while debounce was pending
-      if (activeCycleIdRef.current !== targetCycleId) return;
-      lastSavedPayloadRef.current = currentPayloadStr;
-      inFlightWritesRef.current += 1;
-      try {
-        const success = await saveCycleCollectionEntriesToFirestore(targetCycleId, payload);
-        if (activeCycleIdRef.current !== targetCycleId) return;
-        if (success) {
-          setSyncStatus('synced');
-          setSyncErrorMessage('');
-        } else {
-          setSyncStatus('error');
-          setSyncErrorMessage('Failed to sync changes to Firestore. Local cache preserved.');
-        }
-      } finally {
-        inFlightWritesRef.current = Math.max(0, inFlightWritesRef.current - 1);
-      }
-    }, 600);
-
-    return () => {
-      if (syncTimerRef.current) {
-        clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
-      }
-    };
-  }, [activeCycle.id, paymentStatusMap, customBillNosMap, remarksMap, receivedAmountMap, paymentModeMap, paidTillMonthMap]);
+  }, [activeCycle.id, activeCycle.isJointView]);
 
   const handleSyncAllToFirestore = async () => {
     if (activeCycle.isJointView) return;
@@ -590,22 +774,23 @@ export const CollectionStatus: React.FC<Props> = ({
       return;
     }
     const targetCycleId = activeCycle.id;
+    const queue = editQueueRef.current;
+    if (!queue) return;
+
+    const pendingCount = queue.getPendingForCycle(targetCycleId).length;
+    if (pendingCount === 0) {
+      refreshSyncBadgeForCycle(targetCycleId);
+      return;
+    }
+
     setSyncStatus('syncing');
-    const success = await saveCycleCollectionEntriesToFirestore(targetCycleId, {
-      paymentStatusMap,
-      customBillNosMap,
-      remarksMap,
-      receivedAmountMap,
-      paymentModeMap,
-      paidTillMonthMap,
-    });
+    const result = await queue.retryCycleEdits(targetCycleId);
     if (activeCycleIdRef.current !== targetCycleId) return;
-    if (success) {
-      setSyncStatus('synced');
-      setSyncErrorMessage('');
-    } else {
+    if (result.failed > 0) {
       setSyncStatus('error');
-      setSyncErrorMessage('Manual sync failed. Local cache preserved.');
+      setSyncErrorMessage(`${result.failed} pending field edit(s) failed to sync. Click Sync to retry.`);
+    } else {
+      refreshSyncBadgeForCycle(targetCycleId);
     }
   };
 
@@ -1098,118 +1283,69 @@ export const CollectionStatus: React.FC<Props> = ({
     return result;
   }, []);
 
-  const appendDiffLedgerEntry = useCallback(
-    (buyer: string, prevAmt: number, nextAmt: number, mode: 'CASH' | 'CHQEE', remarks: string) => {
-      const diff = Math.round((nextAmt - prevAmt) * 100) / 100;
-      if (diff === 0) return;
-
-      const buyerId = getPermanentBuyerId(buyer);
-      const nowIso = new Date().toISOString();
-      const today = nowIso.slice(0, 10);
-      const isPositive = diff > 0;
-      const entryId = `led_edit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-
-      const entry: BuyerLedgerEntry = {
-        id: entryId,
-        buyerId,
-        buyerName: buyer,
-        billingCycleId: activeCycle.id,
-        entryDate: today,
-        recordedAt: nowIso,
-        entryType: isPositive ? 'payment_received' : 'correction_reversal',
-        particulars: isPositive
-          ? `Received Amt Edit (+₹${diff.toFixed(2)})`
-          : `Received Amt Correction (-₹${Math.abs(diff).toFixed(2)})`,
-        debit: isPositive ? 0 : Math.abs(diff),
-        credit: isPositive ? diff : 0,
-        paymentMode: mode,
-        runningBalance: 0,
-        remarks: remarks || `Updated cumulative received from ₹${prevAmt.toFixed(2)} to ₹${nextAmt.toFixed(2)}`,
-        idempotencyKey: entryId,
-      };
-
-      if (typeof window !== 'undefined') {
-        const lsKey = `brokerage_v2_buyer_${buyerId}`;
-        let state: BuyerDetailState;
-        try {
-          const raw = localStorage.getItem(lsKey);
-          state = raw
-            ? (JSON.parse(raw) as BuyerDetailState)
-            : {
-              buyerId,
-              buyerName: buyer,
-              cycles: [],
-              ledger: [],
-              payments: [],
-              bills: {},
-              timestamps: { createdAt: nowIso, updatedAt: nowIso, lastPaymentAt: isPositive ? nowIso : null },
-            };
-        } catch {
-          state = {
-            buyerId,
-            buyerName: buyer,
-            cycles: [],
-            ledger: [],
-            payments: [],
-            bills: {},
-            timestamps: { createdAt: nowIso, updatedAt: nowIso, lastPaymentAt: isPositive ? nowIso : null },
-          };
-        }
-        state.ledger = recomputeLedgerRunningBalances([...state.ledger, entry]);
-        state.timestamps = {
-          createdAt: state.timestamps.createdAt || nowIso,
-          updatedAt: nowIso,
-          lastPaymentAt: isPositive ? nowIso : state.timestamps.lastPaymentAt,
-        };
-        localStorage.setItem(lsKey, JSON.stringify(state));
-        setExternalLedgerTick((t) => t + 1);
-      }
-
-      if (isFirebaseConfigured()) {
-        saveBuyerLedgerEntryToFirestore(buyerId, buyer, entry);
-      }
-    },
-    [activeCycle.id]
-  );
-
-  // ⚡ PERFORMANCE OPTIMIZATION 4: useCallback for handlers to stabilize table inputs
+  // ⚡ Explicit, Cycle-Locked Field Edits (Zero whole-map saves, zero side-effects in state updaters)
   const togglePaymentMode = useCallback((buyer: string, currentMode?: string) => {
     if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
+    const activeMode = paymentModeMapRef.current[buyer] || currentMode || 'CASH';
+    const nextMode: 'CHQEE' | 'CASH' = activeMode === 'CHQEE' ? 'CASH' : 'CHQEE';
     const ts = recordBuyerEditTimestamp(buyer, false);
-    setPaymentModeMap(prev => {
-      const activeMode = prev[buyer] || currentMode || 'CASH';
-      const nextMode = activeMode === 'CHQEE' ? 'CASH' : 'CHQEE';
-      saveCycleBuyerEntryToFirestore(cycleId, buyer, { paymentMode: nextMode, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
-      return { ...prev, [buyer]: nextMode };
-    });
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
+
+    setPaymentModeMap(prev => ({ ...prev, [buyer]: nextMode }));
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'paymentMode',
+        value: nextMode,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+      },
+      { immediate: true }
+    );
   }, [activeCycle.id, activeCycle.isJointView, recordBuyerEditTimestamp]);
 
   const handleReceivedAmtChange = useCallback((buyer: string, val: string) => {
     if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
-    const recvKey = makeReceivedAmountMapKey(buyer, activePeriodKey);
-    const prevAmt = parseFloat(receivedAmountMap[recvKey] || '0') || 0;
+    const periodKey = activePeriodKey;
+    const recvKey = makeReceivedAmountMapKey(buyer, periodKey);
+    const prevAmt = parseFloat(receivedAmountMapRef.current[recvKey] || '0') || 0;
     const nextAmt = parseFloat(val || '0') || 0;
+    const mode = paymentModeMapRef.current[buyer] || 'CASH';
+    const remarks = remarksMapRef.current[buyer] || '';
     const ts = recordBuyerEditTimestamp(buyer, true);
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
+
     setReceivedAmountMap(prev => ({ ...prev, [recvKey]: val }));
-    appendDiffLedgerEntry(buyer, prevAmt, nextAmt, paymentModeMap[buyer] || 'CASH', remarksMap[buyer] || '');
-    saveCycleBuyerEntryToFirestore(cycleId, buyer, {
-      receivedAmount: { periodKey: activePeriodKey, val },
-      createdAt: ts.createdAt,
-      updatedAt: ts.updatedAt,
-      lastPaymentAt: ts.lastPaymentAt || undefined,
-    });
-  }, [activeCycle.id, activeCycle.isJointView, activePeriodKey, receivedAmountMap, paymentModeMap, remarksMap, recordBuyerEditTimestamp, appendDiffLedgerEntry]);
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'receivedAmount',
+        periodKey,
+        value: val,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+        lastPaymentAt: ts.lastPaymentAt,
+        ledgerDelta: { prevAmt, nextAmt, paymentMode: mode, remarks },
+      },
+      { debounceMs: 450 }
+    );
+  }, [activeCycle.id, activeCycle.isJointView, activePeriodKey, recordBuyerEditTimestamp]);
 
   const handlePaidTillMonthChange = useCallback((buyer: string, val: string) => {
     if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
+    const periodKey = activePeriodKey;
     const ts = recordBuyerEditTimestamp(buyer, true);
-    setPaidTillMonthMap(prev => ({ ...prev, [buyer]: val }));
-
-    const recvKey = makeReceivedAmountMapKey(buyer, activePeriodKey);
-    const prevAmt = parseFloat(receivedAmountMap[recvKey] || '0') || 0;
+    const recvKey = makeReceivedAmountMapKey(buyer, periodKey);
+    const prevAmt = parseFloat(receivedAmountMapRef.current[recvKey] || '0') || 0;
+    const mode = paymentModeMapRef.current[buyer] || 'CASH';
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
 
     let newRecvVal = '0';
     if (val !== 'None') {
@@ -1225,7 +1361,7 @@ export const CollectionStatus: React.FC<Props> = ({
         }
       }
 
-      const isGst = (paymentModeMap[buyer] || 'CASH') === 'CHQEE';
+      const isGst = mode === 'CHQEE';
       let cumBaseComm = 0;
 
       parsedRows.forEach(item => {
@@ -1250,43 +1386,102 @@ export const CollectionStatus: React.FC<Props> = ({
     }
 
     const nextAmt = parseFloat(newRecvVal) || 0;
+    setPaidTillMonthMap(prev => ({ ...prev, [buyer]: val }));
     setReceivedAmountMap(prev => ({ ...prev, [recvKey]: newRecvVal }));
-    appendDiffLedgerEntry(buyer, prevAmt, nextAmt, paymentModeMap[buyer] || 'CASH', `Paid Till: ${val}`);
-    saveCycleBuyerEntryToFirestore(cycleId, buyer, {
-      paidTillMonth: val,
-      receivedAmount: { periodKey: activePeriodKey, val: newRecvVal },
-      createdAt: ts.createdAt,
-      updatedAt: ts.updatedAt,
-      lastPaymentAt: ts.lastPaymentAt || undefined,
-    });
-  }, [activeCycle.id, activeCycle.isJointView, activePeriodKey, availableMonthsList, parsedRows, paymentModeMap, receivedAmountMap, commissionType, commissionRate, fixedRate, recordBuyerEditTimestamp, appendDiffLedgerEntry]);
+
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'paidTillMonth',
+        value: val,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+        lastPaymentAt: ts.lastPaymentAt,
+      },
+      { immediate: true }
+    );
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'receivedAmount',
+        periodKey,
+        value: newRecvVal,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+        lastPaymentAt: ts.lastPaymentAt,
+        ledgerDelta: { prevAmt, nextAmt, paymentMode: mode, remarks: `Paid Till: ${val}` },
+      },
+      { immediate: true }
+    );
+  }, [activeCycle.id, activeCycle.isJointView, activePeriodKey, availableMonthsList, parsedRows, commissionType, commissionRate, fixedRate, recordBuyerEditTimestamp]);
 
   const togglePaymentStatus = useCallback((buyer: string, currentStatus?: string) => {
     if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
+    const activeStatus = paymentStatusMapRef.current[buyer] || currentStatus || 'Not Received';
+    const nextStatus: 'Received' | 'Not Received' = activeStatus === 'Received' ? 'Not Received' : 'Received';
     const ts = recordBuyerEditTimestamp(buyer, false);
-    setPaymentStatusMap(prev => {
-      const activeStatus = prev[buyer] || currentStatus || 'Not Received';
-      const nextStatus = activeStatus === 'Received' ? 'Not Received' : 'Received';
-      saveCycleBuyerEntryToFirestore(cycleId, buyer, { paymentStatus: nextStatus, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
-      return { ...prev, [buyer]: nextStatus };
-    });
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
+
+    setPaymentStatusMap(prev => ({ ...prev, [buyer]: nextStatus }));
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'paymentStatus',
+        value: nextStatus,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+      },
+      { immediate: true }
+    );
   }, [activeCycle.id, activeCycle.isJointView, recordBuyerEditTimestamp]);
 
   const handleBillNosChange = useCallback((buyer: string, val: string) => {
     if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
     const ts = recordBuyerEditTimestamp(buyer, false);
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
+
     setCustomBillNosMap(prev => ({ ...prev, [buyer]: val }));
-    saveCycleBuyerEntryToFirestore(cycleId, buyer, { customBillNo: val, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'customBillNo',
+        value: val,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+      },
+      { debounceMs: 450 }
+    );
   }, [activeCycle.id, activeCycle.isJointView, recordBuyerEditTimestamp]);
 
   const handleRemarksChange = useCallback((buyer: string, val: string) => {
     if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
     const ts = recordBuyerEditTimestamp(buyer, false);
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
+
     setRemarksMap(prev => ({ ...prev, [buyer]: val }));
-    saveCycleBuyerEntryToFirestore(cycleId, buyer, { remark: val, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'remark',
+        value: val,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+      },
+      { debounceMs: 450 }
+    );
   }, [activeCycle.id, activeCycle.isJointView, recordBuyerEditTimestamp]);
 
   // PDF Generation
@@ -1666,7 +1861,7 @@ export const CollectionStatus: React.FC<Props> = ({
                       : '#cbd5e1',
                 transition: 'all 0.2s',
               }}
-              title={syncStatus === 'error' ? 'Click to fix Firebase setup' : 'Click to sync all data to Firebase'}
+              title={syncStatus === 'error' ? 'Click to fix Firebase setup' : 'Retry any pending field edits to Firebase'}
             >
               <span style={{
                 width: '8px',
@@ -1686,7 +1881,7 @@ export const CollectionStatus: React.FC<Props> = ({
                 type="button"
                 onClick={handleSyncAllToFirestore}
                 className="liquid-btn-secondary liquid-btn-compact"
-                title="Push all Collection Status data to Firebase Cloud"
+                title="Retry pending explicit field edits to Firebase Cloud (never overwrites full maps)"
               >
                 <span>🔄</span> Sync to Firebase
               </button>

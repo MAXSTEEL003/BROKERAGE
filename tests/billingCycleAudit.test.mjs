@@ -56,6 +56,8 @@ const buyerAliases = loadTsModule('app/lib/buyerAliases.ts');
 const excelColMap = loadTsModule('app/lib/excelColumnMapping.ts');
 const excelReupload = loadTsModule('app/lib/excelReupload.ts');
 const buyerComparisonReport = loadTsModule('app/lib/buyerComparisonReport.ts');
+const collectionPersistence = loadTsModule('app/lib/collectionPersistence.ts');
+const firebaseMod = loadTsModule('app/lib/firebase.ts');
 
 test('1. Legacy cycle ID compatibility preserves 2026-08_2026-12 with Aug-Nov 2026 display period', () => {
   assert.equal(billingCycles.HISTORICAL_CYCLE_ID, '2026-04_2026-07');
@@ -152,8 +154,10 @@ test('4. Cross-cycle data isolation keys and CollectionStatus hydration guards',
 
   const csSource = fs.readFileSync(path.join(ROOT, 'app/components/CollectionStatus.tsx'), 'utf8');
   assert.match(csSource, /hydratedCycleRef\.current === activeCycle\.id/);
+  assert.match(csSource, /stateCycleId === activeCycle\.id/);
   assert.match(csSource, /activeCycleIdRef\.current !== cycleId/);
-  assert.match(csSource, /applyRemoteOrMerge\(prev, remoteData\.paymentStatusMap\)/);
+  assert.match(csSource, /reconcileCollectionSnapshot\(/);
+  assert.doesNotMatch(csSource, /saveCycleCollectionEntriesToFirestore/);
 
   const pageSource = fs.readFileSync(path.join(ROOT, 'app/page.tsx'), 'utf8');
   assert.match(pageSource, /<CollectionStatus[\s\S]*?key=\{activeCycle\.id\}/);
@@ -314,11 +318,14 @@ test('8. Cross-cycle balance & Joint View aggregation (95k/75k Apr-Jul + 60k/0 A
 
 test('9. Authoritative Firestore snapshot repairs stale localStorage and prevents resurrecting cleared values', () => {
   const csSource = fs.readFileSync(path.join(ROOT, 'app/components/CollectionStatus.tsx'), 'utf8');
-  assert.match(csSource, /syncTimerRef\.current !== null[\s\S]*?inFlightWritesRef\.current > 0[\s\S]*?meta\?\.fromCache/);
-  assert.match(csSource, /const next = preserveLocalEdits \? \(\{ \.\.\.remote, \.\.\.prev \} as T\) : remote;/);
+  assert.match(csSource, /reconcileCollectionSnapshot\(/);
+  assert.match(csSource, /reconcileCycleRecoveryVersionInLocalCache/);
+  assert.match(csSource, /writeCycleCollectionToLocalCache/);
 
   const fbSource = fs.readFileSync(path.join(ROOT, 'app/lib/firebase.ts'), 'utf8');
-  assert.match(fbSource, /onData\(result, \{ fromCache: Boolean\(snapshot\.metadata\?\.fromCache\) \}\);/);
+  assert.match(fbSource, /includeMetadataChanges:\s*true/);
+  assert.match(fbSource, /hasPendingWrites:\s*Boolean\(snapshot\.metadata\?\.hasPendingWrites\)/);
+  assert.match(fbSource, /fromCache:\s*Boolean\(snapshot\.metadata\?\.fromCache\)/);
 });
 
 test('10. Expanded BuyerDetailPanel distinguishes Previous Outstanding vs Current Period vs Overall', () => {
@@ -524,7 +531,8 @@ test('16. React Portal modal layering, nested confirmation dialog, and in-flight
   assert.match(barSource, /nested/);
 
   const csSource = fs.readFileSync(path.join(ROOT, 'app/components/CollectionStatus.tsx'), 'utf8');
-  assert.match(csSource, /inFlightWritesRef\.current > 0/);
+  assert.match(csSource, /ScopedCollectionEditQueue/);
+  assert.match(csSource, /saveCycleBuyerFieldUpdateToFirestore/);
 });
 
 test('17. Bounded concurrency worker pool, cancellation, and incomplete-audit recovery lock', async () => {
@@ -1141,4 +1149,145 @@ test('26. Buyer Name Comparison Report: all 9 categories, read-only fields, Dece
   assert.equal(allSheet.views[0].state, 'frozen');
   assert.equal(allSheet.views[0].ySplit, 1);
   assert.ok(allSheet.autoFilter);
+});
+
+test('27. Collection Persistence Isolation: no whole-map autosave, fromCache/hasPendingWrites safety, epoch purge & retry idempotency', async () => {
+  // 1. Full-map batch persistence is blocked
+  const fullMapResult = await firebaseMod.saveCycleCollectionEntriesToFirestore('2026-08_2026-12', {
+    paymentStatusMap: { 'ABHIJEET TRADERS': 'Received' },
+    customBillNosMap: {},
+    remarksMap: {},
+    receivedAmountMap: { 'ABHIJEET TRADERS::all_periods': '2123.00' },
+    paymentModeMap: {},
+    paidTillMonthMap: {},
+  });
+  assert.equal(fullMapResult, false);
+
+  // 2. Reconcile snapshot respects fromCache & hasPendingWrites and keeps empty server map empty
+  const emptyServer = collectionPersistence.EMPTY_CYCLE_COLLECTION_DATA;
+  const cachedContaminated = {
+    paymentStatusMap: { 'ABHIJEET TRADERS': 'Received' },
+    customBillNosMap: {},
+    remarksMap: {},
+    receivedAmountMap: { 'ABHIJEET TRADERS::all_periods': '2123.00' },
+    paymentModeMap: {},
+    paidTillMonthMap: {},
+  };
+
+  // Initial fromCache shows local_only (NOT synced)
+  const fromCacheRec = collectionPersistence.reconcileCollectionSnapshot({
+    cycleId: '2026-08_2026-12',
+    authoritativeServerData: null,
+    incomingSnapshotData: cachedContaminated,
+    meta: { fromCache: true, hasPendingWrites: false },
+    pendingEdits: [],
+  });
+  assert.equal(fromCacheRec.syncStatus, 'local_only');
+  assert.equal(fromCacheRec.nextAuthoritativeServerData, null);
+
+  // Authoritative empty server snapshot overwrites stale cache cleanly
+  const serverRec = collectionPersistence.reconcileCollectionSnapshot({
+    cycleId: '2026-08_2026-12',
+    authoritativeServerData: fromCacheRec.nextAuthoritativeServerData,
+    incomingSnapshotData: emptyServer,
+    meta: { fromCache: false, hasPendingWrites: false },
+    pendingEdits: [],
+  });
+  assert.equal(serverRec.syncStatus, 'synced');
+  assert.deepEqual(serverRec.displayedData.receivedAmountMap, {});
+
+  // Later stale fromCache snapshot MUST be ignored once authoritative server state exists
+  const staleCacheRec = collectionPersistence.reconcileCollectionSnapshot({
+    cycleId: '2026-08_2026-12',
+    authoritativeServerData: serverRec.nextAuthoritativeServerData,
+    incomingSnapshotData: cachedContaminated,
+    meta: { fromCache: true, hasPendingWrites: false },
+    pendingEdits: [],
+  });
+  assert.equal(staleCacheRec.ignoredStaleCache, true);
+  assert.deepEqual(staleCacheRec.displayedData.receivedAmountMap, {});
+
+  // Pending writes snapshot is 'syncing', never 'synced'
+  const pendingWritesRec = collectionPersistence.reconcileCollectionSnapshot({
+    cycleId: '2026-08_2026-12',
+    authoritativeServerData: serverRec.nextAuthoritativeServerData,
+    incomingSnapshotData: emptyServer,
+    meta: { fromCache: false, hasPendingWrites: true },
+    pendingEdits: [],
+  });
+  assert.equal(pendingWritesRec.syncStatus, 'syncing');
+
+  // 3. Field-scoped edit queue: captures target cycle & buyer, blocks Joint View & suspended cycles, deduplicates ledger IDs
+  const savedEdits = [];
+  const ledgerSaves = [];
+  let failFirstAttempt = true;
+  const queue = new collectionPersistence.ScopedCollectionEditQueue({
+    saveFieldEdit: async (edit) => {
+      savedEdits.push({ ...edit });
+      if (failFirstAttempt) {
+        failFirstAttempt = false;
+        return { ok: false, error: 'Simulated transient error' };
+      }
+      return { ok: true, updatedAt: edit.updatedAt };
+    },
+    saveLedgerEntry: async (buyerId, buyerName, entry) => {
+      ledgerSaves.push({ buyerId, buyerName, entry });
+      return true;
+    },
+  });
+
+  // Joint View writes are rejected
+  assert.equal(
+    queue.enqueueEdit({
+      cycleId: '2026-04_2026-11',
+      isJointView: true,
+      buyer: 'ABHIJEET TRADERS',
+      field: 'receivedAmount',
+      periodKey: 'all_periods',
+      value: '5000',
+    }),
+    null
+  );
+
+  // Suspended cycle writes are rejected
+  collectionPersistence.suspendCycleCollectionWrites(['2026-08_2026-12']);
+  assert.equal(
+    queue.enqueueEdit({
+      cycleId: '2026-08_2026-12',
+      buyer: 'ABHIJEET TRADERS',
+      field: 'receivedAmount',
+      periodKey: 'all_periods',
+      value: '5000',
+    }),
+    null
+  );
+  collectionPersistence.resumeCycleCollectionWrites(['2026-08_2026-12']);
+
+  // Enqueue genuine edit in Aug-Nov, fail once, then retry manually
+  const enqueued = queue.enqueueEdit(
+    {
+      cycleId: '2026-08_2026-12',
+      buyer: 'ABHIJEET TRADERS',
+      field: 'receivedAmount',
+      periodKey: 'all_periods',
+      value: '10000',
+      ledgerDelta: { prevAmt: 0, nextAmt: 10000, paymentMode: 'CASH', remarks: 'Genuine Aug receipt' },
+    },
+    { debounceMs: 5000 }
+  );
+  assert.ok(enqueued);
+  assert.equal(enqueued.cycleId, '2026-08_2026-12');
+  const firstFlush = await queue.flushKey(collectionPersistence.getPendingEditKey(enqueued));
+  assert.equal(firstFlush.ok, false);
+  assert.equal(ledgerSaves.length, 0); // Ledger NOT written when field save failed
+
+  // Retry via Sync to Firebase (only retries pending edit for 2026-08_2026-12)
+  const retryRes = await queue.retryCycleEdits('2026-08_2026-12');
+  assert.equal(retryRes.succeeded, 1);
+  assert.equal(savedEdits.length, 2);
+  assert.equal(savedEdits[0].operationId, savedEdits[1].operationId); // Same deterministic operationId
+  assert.equal(ledgerSaves.length, 1);
+  assert.equal(ledgerSaves[0].entry.id, `ledger_op_${enqueued.operationId}`);
+  assert.equal(ledgerSaves[0].entry.credit, 10000);
+  queue.dispose();
 });
