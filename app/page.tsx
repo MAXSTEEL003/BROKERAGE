@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, startTransition } from 'react';
 import ExcelImport, { ExcelImportResult } from './components/ExcelImport';
 import FilterControls from './components/FilterControls';
 import DataPreview from './components/DataPreview';
@@ -323,6 +323,14 @@ export default function Home() {
     // Restore cached transactions from IndexedDB (falling back to legacy localStorage if not yet migrated)
     let cancelled = false;
     let remoteDelivered = false;
+    let lastAppliedSig = '';
+
+    const getRowsSignature = (rows: any[]) => {
+      if (rows.length === 0) return '0';
+      const first = rows[0];
+      const last = rows[rows.length - 1];
+      return `${rows.length}:${first?.__txDocId || first?.__txFingerprint || ''}:${last?.__txDocId || last?.__txFingerprint || ''}`;
+    };
 
     const loadInitialCachedTx = async () => {
       let cachedRows = await getCycleTransactionsFromIdb(cycleId);
@@ -337,8 +345,11 @@ export default function Home() {
       }
       if (cancelled || remoteDelivered || activeCycleIdRef.current !== cycleId) return;
       const rows = cachedRows || [];
-      setExcelData(rows);
-      applyRowsToLocalDerivedState(rows);
+      lastAppliedSig = getRowsSignature(rows);
+      startTransition(() => {
+        setExcelData(rows);
+        applyRowsToLocalDerivedState(rows);
+      });
     };
     loadInitialCachedTx();
 
@@ -364,9 +375,15 @@ export default function Home() {
         if (activeCycleIdRef.current !== cycleId) return;
         remoteDelivered = true;
         if (remoteRows.length > 0) {
-          // Always update React state & UI first, independently of any local cache
-          setExcelData(remoteRows);
-          applyRowsToLocalDerivedState(remoteRows);
+          const remoteSig = getRowsSignature(remoteRows);
+          if (remoteSig !== lastAppliedSig) {
+            lastAppliedSig = remoteSig;
+            // Always update React state & UI first, independently of any local cache
+            startTransition(() => {
+              setExcelData(remoteRows);
+              applyRowsToLocalDerivedState(remoteRows);
+            });
+          }
           // Cache in IndexedDB asynchronously and remove redundant localStorage tx key
           saveCycleTransactionsToIdb(cycleId, remoteRows)
             .then(() => {
@@ -472,8 +489,12 @@ export default function Home() {
   }, [showGstInPdf, isClient]);
 
   const handleSelectCycle = (cycleId: string) => {
-    setActiveCycleId(cycleId);
-    setError('');
+    if (cycleId === activeCycleIdRef.current) return;
+    activeCycleIdRef.current = cycleId;
+    startTransition(() => {
+      setActiveCycleId(cycleId);
+      setError('');
+    });
   };
 
   const handleCreateCycle = async (newCycle: BillingCycle) => {

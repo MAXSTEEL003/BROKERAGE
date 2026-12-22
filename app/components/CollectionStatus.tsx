@@ -260,6 +260,7 @@ export const CollectionStatus: React.FC<Props> = ({
     const initialPaidTill = readCycleMap<Record<string, string>>('collection_paidTillMonthMap', {});
 
     isRemoteUpdateRef.current = true;
+    setExpandedBuyer(null);
     setPaymentStatusMap(initialStatus);
     setCustomBillNosMap(initialBills);
     setRemarksMap(initialRemarks);

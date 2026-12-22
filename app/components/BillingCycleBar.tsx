@@ -161,7 +161,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
           >
             Billing Cycle:
           </label>
-          <div style={{ minWidth: '280px' }}>
+          <div style={{ width: '310px', maxWidth: '100%', flexShrink: 0 }}>
             <AppleGlassSelect
               id="billing-cycle-select"
               value={activeCycle.id}
@@ -184,6 +184,8 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
               borderRadius: '999px',
               fontSize: '12px',
               fontWeight: 600,
+              whiteSpace: 'nowrap',
+              fontVariantNumeric: 'tabular-nums',
             }}
           >
             Active Period: {activeCycle.periodLabel} · {transactionCount} txns
