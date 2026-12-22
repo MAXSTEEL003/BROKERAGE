@@ -1883,7 +1883,7 @@ export const CollectionStatus: React.FC<Props> = ({
                     : syncStatus === 'error'
                       ? '#f87171'
                       : '#cbd5e1',
-                transition: 'all 0.2s',
+                transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease',
               }}
               title={syncStatus === 'error' ? 'Click to fix Firebase setup' : 'Retry any pending field edits to Firebase'}
             >
@@ -2045,7 +2045,7 @@ export const CollectionStatus: React.FC<Props> = ({
                       ? (mode === 'With GST' ? 'linear-gradient(135deg, #8b5cf6, #7c3aed)' : mode === 'Without GST' ? 'linear-gradient(135deg, #10b981, #059669)' : 'linear-gradient(135deg, #3b82f6, #2563eb)')
                       : 'transparent',
                     color: gstViewFilter === mode ? '#ffffff' : '#94a3b8',
-                    transition: 'all 0.2s'
+                    transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease'
                   }}
                 >
                   {mode === 'With GST' ? 'GST' : mode === 'Without GST' ? 'NO GST' : 'All'}
@@ -2081,7 +2081,7 @@ export const CollectionStatus: React.FC<Props> = ({
                       ? (st === 'Received' ? 'linear-gradient(135deg, #10b981, #059669)' : st === 'Partial' ? 'linear-gradient(135deg, #f59e0b, #d97706)' : st === 'Not Received' ? 'linear-gradient(135deg, #ef4444, #dc2626)' : 'linear-gradient(135deg, #3b82f6, #2563eb)')
                       : 'transparent',
                     color: filterPaymentStatus === st ? '#ffffff' : '#94a3b8',
-                    transition: 'all 0.2s'
+                    transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease'
                   }}
                 >
                   {st === 'Not Received' ? 'Unpaid' : st}
@@ -2327,7 +2327,7 @@ export const CollectionStatus: React.FC<Props> = ({
                               opacity: isJointView ? 0.8 : 1,
                               background: b.paymentMode === 'CHQEE' ? 'rgba(139, 92, 246, 0.18)' : 'rgba(16, 185, 129, 0.18)',
                               color: b.paymentMode === 'CHQEE' ? '#c084fc' : '#34d399',
-                              transition: 'all 0.15s',
+                              transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
                             }}
                           >
                             {b.paymentMode === 'CHQEE' ? 'GST' : 'NO GST'}
@@ -2449,7 +2449,7 @@ export const CollectionStatus: React.FC<Props> = ({
                                   : 'linear-gradient(135deg, #ef4444, #dc2626)',
                               color: '#ffffff',
                               boxShadow: isTallied ? '0 2px 8px rgba(16,185,129,0.3)' : '0 2px 8px rgba(239,68,68,0.3)',
-                              transition: 'all 0.15s',
+                              transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
                             }}
                           >
                             {isTallied || b.paymentStatus === 'Received' ? '✓ Tallied' : isPartial ? '⏳ Partial' : '✕ Unpaid'}

@@ -615,6 +615,32 @@ export default function Home() {
     }
   }, [activeViewTab, isClient]);
 
+  // Idle-time prefetch of opposite heavy tab after auth settles
+  useEffect(() => {
+    if (!isClient || !authReady || !authUser) return;
+    const prefetch = () => {
+      if (activeViewTab === 'calculator') {
+        import('./components/CollectionStatus').catch(() => {});
+      } else {
+        import('./components/DataPreview').catch(() => {});
+        import('./components/DataPreviewB').catch(() => {});
+        import('./components/FilterControls').catch(() => {});
+      }
+    };
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(prefetch, { timeout: 2000 });
+      return () => {
+        if (typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(id);
+      };
+    }
+    const timer = window.setTimeout(prefetch, 1200);
+    return () => window.clearTimeout(timer);
+  }, [isClient, authReady, authUser, activeViewTab]);
+
   useEffect(() => {
     if (isClient && hasHydratedRef.current) {
       safeLocalStorageSet('brokerage_v2_show_company_settings', String(showCompanySettings));
@@ -681,7 +707,9 @@ export default function Home() {
   }, [showGstInPdf, isClient]);
 
   const handleSelectCycle = (cycleId: string) => {
-    setActiveCycleId(cycleId);
+    startTransition(() => {
+      setActiveCycleId(cycleId);
+    });
     setError('');
   };
 
