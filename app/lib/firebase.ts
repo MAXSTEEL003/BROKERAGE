@@ -19,6 +19,8 @@ import {
   getDocs,
   onSnapshot,
   writeBatch,
+  runTransaction,
+  deleteField,
   serverTimestamp,
 } from 'firebase/firestore';
 import {
@@ -31,8 +33,20 @@ import {
   computeTransactionFingerprint,
 } from './billingCycles';
 import type {
+  CollectionSnapshotMeta,
+  FieldSaveResult,
+  PendingBuyerFieldEdit,
+} from './collectionPersistence';
+import {
+  isCycleCollectionWriteSuspended,
+  isWriteProtectedCycle,
+} from './collectionPersistence';
+import type {
   BulkBillingConfig,
 } from './buyerPeriodConfig';
+import type {
+  BuyerAliasRegistry,
+} from './buyerAliases';
 import type {
   BuyerBillingCycle,
   BuyerDetailState,
@@ -372,13 +386,14 @@ export const saveCycleTransactionsToFirestore = async (
  */
 export const subscribeToCycleCollectionEntries = (
   cycleId: string,
-  onData: (data: CycleCollectionEntriesData) => void,
+  onData: (data: CycleCollectionEntriesData, meta?: CollectionSnapshotMeta) => void,
   onError?: (err: Error) => void
 ) => {
   if (!db || !cycleId) return () => {};
   const colRef = collection(db, 'billing_cycles', cycleId, 'collection_entries');
   return onSnapshot(
     colRef,
+    { includeMetadataChanges: true },
     (snapshot) => {
       const result: CycleCollectionEntriesData = {
         paymentStatusMap: {},
@@ -388,12 +403,16 @@ export const subscribeToCycleCollectionEntries = (
         paymentModeMap: {},
         paidTillMonthMap: {},
       };
+      const docUpdatedAtByBuyer: Record<string, string> = {};
 
       snapshot.forEach((d) => {
         const entry = d.data() as CycleBuyerEntryDoc;
         const buyer = entry.buyer;
         if (!buyer) return;
 
+        if (entry.updatedAt) {
+          docUpdatedAtByBuyer[buyer] = entry.updatedAt;
+        }
         if (entry.paymentStatus !== undefined) {
           result.paymentStatusMap[buyer] = entry.paymentStatus;
         }
@@ -411,19 +430,128 @@ export const subscribeToCycleCollectionEntries = (
         }
         if (entry.receivedAmountByPeriod) {
           Object.entries(entry.receivedAmountByPeriod).forEach(([periodKey, val]) => {
+            if (val === undefined || val === null) return;
             const safePeriod = periodKey === '__all__' ? ALL_PERIODS_KEY : periodKey;
-            result.receivedAmountMap[makeReceivedAmountMapKey(buyer, safePeriod)] = val;
+            result.receivedAmountMap[makeReceivedAmountMapKey(buyer, safePeriod)] = String(val);
           });
         }
       });
 
-      onData(result);
+      onData(result, {
+        fromCache: Boolean(snapshot.metadata?.fromCache),
+        hasPendingWrites: Boolean(snapshot.metadata?.hasPendingWrites),
+        isEmpty: snapshot.empty,
+        docUpdatedAtByBuyer,
+      });
     },
     (error) => {
       console.warn(`Firestore Collection Subscription Error (${cycleId}):`, error?.message || error);
       if (onError) onError(error);
     }
   );
+};
+
+/**
+ * Transactionally save ONE explicit buyer field edit scoped strictly to `edit.cycleId`
+ * and `edit.permanentBuyerId`. Never reads active UI cycle state and never writes
+ * full collection maps.
+ */
+export const saveCycleBuyerFieldUpdateToFirestore = async (
+  edit: PendingBuyerFieldEdit,
+  firestoreOverride?: Firestore
+): Promise<FieldSaveResult> => {
+  const targetDb = firestoreOverride || db;
+  if (!targetDb) {
+    return { ok: false, error: 'Firestore is not configured.' };
+  }
+  if (isWriteProtectedCycle(edit.cycleId) || isCycleCollectionWriteSuspended(edit.cycleId)) {
+    return { ok: false, error: `Writes blocked or suspended for cycle ${edit.cycleId}.` };
+  }
+  if (!edit.buyer || !edit.permanentBuyerId) {
+    return { ok: false, error: 'Missing buyer identity for field update.' };
+  }
+
+  try {
+    const entryId = encodeFirestoreDocId(edit.buyer);
+    const docRef = doc(targetDb, 'billing_cycles', edit.cycleId, 'collection_entries', entryId);
+    const nextUpdatedAt = edit.updatedAt || new Date().toISOString();
+
+    await runTransaction(targetDb, async (tx) => {
+      const snap = await tx.get(docRef);
+      const current = snap.exists() ? (snap.data() as Record<string, any>) : null;
+
+      if (current && current.lastOperationId === edit.operationId) {
+        // Idempotent retry of the exact same operation
+        return;
+      }
+
+      if (
+        edit.expectedUpdatedAt &&
+        current?.updatedAt &&
+        current.updatedAt !== edit.expectedUpdatedAt
+      ) {
+        throw new Error(
+          `CONFLICT: Document updated on server (${current.updatedAt} !== ${edit.expectedUpdatedAt}).`
+        );
+      }
+
+      const patch: Record<string, any> = {
+        buyer: edit.buyer,
+        permanentBuyerId: edit.permanentBuyerId,
+        billingCycleId: edit.cycleId,
+        lastOperationId: edit.operationId,
+        updatedAt: nextUpdatedAt,
+        serverUpdatedAt: serverTimestamp(),
+      };
+
+      if (edit.createdAt && (!current || !current.createdAt)) {
+        patch.createdAt = edit.createdAt;
+      }
+      if (edit.lastPaymentAt) {
+        patch.lastPaymentAt = edit.lastPaymentAt;
+      }
+
+      switch (edit.field) {
+        case 'paymentStatus':
+          patch.paymentStatus = edit.value;
+          break;
+        case 'customBillNo':
+          patch.customBillNo = edit.value;
+          break;
+        case 'remark':
+          patch.remark = edit.value;
+          break;
+        case 'paymentMode':
+          patch.paymentMode = edit.value;
+          break;
+        case 'paidTillMonth':
+          patch.paidTillMonth = edit.value;
+          break;
+        case 'receivedAmount': {
+          const safePeriodKey =
+            !edit.periodKey || edit.periodKey === '__all__'
+              ? ALL_PERIODS_KEY
+              : edit.periodKey;
+          patch.receivedAmountByPeriod = {
+            [safePeriodKey]: edit.value === '' ? deleteField() : edit.value,
+          };
+          break;
+        }
+      }
+
+      tx.set(docRef, sanitizeFirestorePayload(patch), { merge: true });
+    });
+
+    return { ok: true, updatedAt: nextUpdatedAt };
+  } catch (err: any) {
+    const msg = err?.message || 'Transaction failed';
+    const isConflict = msg.startsWith('CONFLICT:');
+    console.error(
+      `Failed field update (${edit.field}) for ${edit.buyer} [${edit.permanentBuyerId}] in ${edit.cycleId}:`,
+      msg
+    );
+    return { ok: false, conflict: isConflict, error: msg };
+  }
 };
 
 /**
@@ -442,19 +570,25 @@ export const saveCycleBuyerEntryToFirestore = async (
     createdAt?: string;
     updatedAt?: string;
     lastPaymentAt?: string;
+    operationId?: string;
   }
 ): Promise<boolean> => {
   if (!db || !cycleId || !buyer) return false;
+  if (isWriteProtectedCycle(cycleId) || isCycleCollectionWriteSuspended(cycleId)) return false;
   try {
     const entryId = encodeFirestoreDocId(buyer);
+    const permanentBuyerId = encodeFirestoreDocId(normalizePartyName(buyer));
     const docRef = doc(db, 'billing_cycles', cycleId, 'collection_entries', entryId);
     const nowIso = new Date().toISOString();
     const payload: Record<string, any> = {
       buyer,
+      permanentBuyerId,
+      billingCycleId: cycleId,
       updatedAt: updates.updatedAt || nowIso,
       serverUpdatedAt: serverTimestamp(),
     };
 
+    if (updates.operationId) payload.lastOperationId = updates.operationId;
     if (updates.createdAt) payload.createdAt = updates.createdAt;
     if (updates.lastPaymentAt) payload.lastPaymentAt = updates.lastPaymentAt;
     if (updates.paymentStatus !== undefined) payload.paymentStatus = updates.paymentStatus;
@@ -468,7 +602,7 @@ export const saveCycleBuyerEntryToFirestore = async (
           ? ALL_PERIODS_KEY
           : updates.receivedAmount.periodKey;
       payload.receivedAmountByPeriod = {
-        [safePeriodKey]: updates.receivedAmount.val,
+        [safePeriodKey]: updates.receivedAmount.val === '' ? deleteField() : updates.receivedAmount.val,
       };
     }
 
@@ -481,53 +615,17 @@ export const saveCycleBuyerEntryToFirestore = async (
 };
 
 /**
- * Batch-save all collection entries for a specific billing cycle.
+ * @deprecated Full-map batch collection writes are disabled to prevent cross-cycle
+ * contamination. Use explicit field-level operations via `saveCycleBuyerFieldUpdateToFirestore`.
  */
 export const saveCycleCollectionEntriesToFirestore = async (
   cycleId: string,
-  data: CycleCollectionEntriesData
+  _data: CycleCollectionEntriesData
 ): Promise<boolean> => {
-  if (!db || !cycleId) return false;
-  try {
-    const byBuyer = new Map<string, CycleBuyerEntryDoc>();
-    const now = new Date().toISOString();
-
-    const ensure = (buyer: string): CycleBuyerEntryDoc => {
-      let existing = byBuyer.get(buyer);
-      if (!existing) {
-        existing = { buyer, updatedAt: now };
-        byBuyer.set(buyer, existing);
-      }
-      return existing;
-    };
-
-    Object.entries(data.paymentStatusMap).forEach(([b, v]) => { ensure(b).paymentStatus = v; });
-    Object.entries(data.customBillNosMap).forEach(([b, v]) => { ensure(b).customBillNo = v; });
-    Object.entries(data.remarksMap).forEach(([b, v]) => { ensure(b).remark = v; });
-    Object.entries(data.paymentModeMap).forEach(([b, v]) => { ensure(b).paymentMode = v; });
-    Object.entries(data.paidTillMonthMap).forEach(([b, v]) => { ensure(b).paidTillMonth = v; });
-    Object.entries(data.receivedAmountMap).forEach(([mapKey, val]) => {
-      const { buyer, periodKey } = parseReceivedAmountMapKey(mapKey);
-      const entry = ensure(buyer);
-      if (!entry.receivedAmountByPeriod) entry.receivedAmountByPeriod = {};
-      entry.receivedAmountByPeriod[periodKey] = val;
-    });
-
-    const entries = Array.from(byBuyer.values());
-    const colRef = collection(db, 'billing_cycles', cycleId, 'collection_entries');
-    for (let i = 0; i < entries.length; i += BATCH_CHUNK_SIZE) {
-      const batch = writeBatch(db);
-      entries.slice(i, i + BATCH_CHUNK_SIZE).forEach((entry) => {
-        const docRef = doc(colRef, encodeFirestoreDocId(entry.buyer));
-        batch.set(docRef, sanitizeFirestorePayload(entry), { merge: true });
-      });
-      await batch.commit();
-    }
-    return true;
-  } catch (err) {
-    console.error(`Failed to save collection entries for cycle ${cycleId}:`, err);
-    return false;
-  }
+  console.warn(
+    `[CollectionIsolation] Blocked unsafe full-map save attempt for cycle "${cycleId}". Use field-level edits instead.`
+  );
+  return false;
 };
 
 /**
@@ -895,6 +993,111 @@ export const fetchGeneratedBillsAcrossCycles = async (
 };
 
 const BULK_BILLING_CONFIG_DOC_ID = '_bulk_billing_config';
+const BUYER_ALIASES_CONFIG_DOC_ID = '_buyer_aliases_config';
+
+export const loadBuyerAliasRegistryFromFirestore = async (): Promise<BuyerAliasRegistry | null> => {
+  if (!db) return null;
+  try {
+    const snap = await getDoc(doc(db, 'buyers', BUYER_ALIASES_CONFIG_DOC_ID));
+    if (!snap.exists()) return null;
+    const raw = snap.data() as Partial<BuyerAliasRegistry>;
+    return {
+      records: raw.records || {},
+      canonicalById: raw.canonicalById || {},
+      auditHistory: Array.isArray(raw.auditHistory) ? raw.auditHistory : [],
+      updatedAt: raw.updatedAt || new Date().toISOString(),
+    };
+  } catch (err) {
+    console.warn('Failed to load buyer alias registry from Firestore:', (err as any)?.message || err);
+    return null;
+  }
+};
+
+export const saveBuyerAliasRegistryToFirestore = async (registry: BuyerAliasRegistry): Promise<boolean> => {
+  if (!db) return false;
+  try {
+    await setDoc(
+      doc(db, 'buyers', BUYER_ALIASES_CONFIG_DOC_ID),
+      sanitizeFirestorePayload({
+        ...registry,
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    console.warn('Failed to save buyer alias registry to Firestore:', (err as any)?.message || err);
+    return false;
+  }
+};
+
+/**
+ * Safely update buyer display names on target cycle transactions (e.g. August-November)
+ * while preserving original imported buyer name (`_originalBuyerName`) and transaction IDs/fingerprints.
+ */
+export const updateCycleTransactionBuyerNamesInFirestore = async (
+  cycleId: string,
+  updates: Array<{ txDocId: string; newBuyerName: string; originalBuyerName: string }>
+): Promise<boolean> => {
+  if (!db || !cycleId || updates.length === 0) return false;
+  try {
+    const colRef = collection(db, 'billing_cycles', cycleId, 'transactions');
+    for (let i = 0; i < updates.length; i += BATCH_CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      updates.slice(i, i + BATCH_CHUNK_SIZE).forEach((u) => {
+        const ref = doc(colRef, u.txDocId);
+        batch.set(
+          ref,
+          sanitizeFirestorePayload({
+            'BUYER NAME': u.newBuyerName,
+            _buyerNorm: normalizePartyName(u.newBuyerName),
+            _originalBuyerName: u.originalBuyerName,
+          }),
+          { merge: true }
+        );
+      });
+      await batch.commit();
+    }
+    return true;
+  } catch (err) {
+    console.error(`Failed to update transaction buyer names in cycle ${cycleId}:`, err);
+    return false;
+  }
+};
+
+/**
+ * Non-destructive metadata-only update of buyer Road/Place (`SHOP LOC`) on matched
+ * cycle transactions without altering financial fields or transaction IDs.
+ */
+export const updateCycleTransactionLocationsInFirestore = async (
+  cycleId: string,
+  updates: Array<{ txDocId: string; newPlace: string }>
+): Promise<boolean> => {
+  if (!db || !cycleId || updates.length === 0) return false;
+  try {
+    const colRef = collection(db, 'billing_cycles', cycleId, 'transactions');
+    for (let i = 0; i < updates.length; i += BATCH_CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      updates.slice(i, i + BATCH_CHUNK_SIZE).forEach((u) => {
+        if (!u.txDocId) return;
+        const ref = doc(colRef, u.txDocId);
+        batch.set(
+          ref,
+          sanitizeFirestorePayload({
+            'SHOP LOC': u.newPlace,
+          }),
+          { merge: true }
+        );
+      });
+      await batch.commit();
+    }
+    return true;
+  } catch (err) {
+    console.error(`Failed to update transaction locations in cycle ${cycleId}:`, err);
+    return false;
+  }
+};
 
 export const loadBulkBillingConfigFromFirestore = async (): Promise<BulkBillingConfig | null> => {
   if (!db) return null;

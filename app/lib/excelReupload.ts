@@ -29,7 +29,14 @@ const IMPORT_HEADER_MAP: Record<string, string> = {
   RATE: 'RATE',
   DATE: 'DATE',
   PLACE: 'SHOP LOC',
+  ROAD: 'SHOP LOC',
+  'ROAD NAME': 'SHOP LOC',
+  'BUYER PLACE': 'SHOP LOC',
+  'BUYER LOCATION': 'SHOP LOC',
+  'SHOP LOCATION': 'SHOP LOC',
   'SHOP LOC': 'SHOP LOC',
+  LOCATION: 'SHOP LOC',
+  CITY: 'SHOP LOC',
   'BUYER NAMER': 'BUYER',
   BUYER: 'BUYER',
   'BUYER NAME': 'BUYER',
@@ -45,6 +52,8 @@ export interface WorkbookSheetSummary {
   detectedMaxDate: string | null;
   availableMonths: string[];
   normalizedRows: any[];
+  rawHeaders?: string[];
+  rawJsonRows?: any[];
 }
 
 /**
@@ -59,6 +68,7 @@ export function analyzeWorkbookForCycle(
   return workbook.SheetNames.map((sheetName) => {
     const ws = workbook.Sheets[sheetName];
     const jsonData: any[] = ws ? sheetToJson(ws) : [];
+    const rawHeaders = jsonData.length > 0 ? Object.keys(jsonData[0]) : [];
     const normalizedRows: any[] = [];
     let inPeriodRows = 0;
     let outOfPeriodRows = 0;
@@ -121,6 +131,8 @@ export function analyzeWorkbookForCycle(
       detectedMaxDate: maxDate ? formatDisplayDate(maxDate) : null,
       availableMonths,
       normalizedRows,
+      rawHeaders,
+      rawJsonRows: jsonData,
     };
   });
 }
@@ -653,4 +665,154 @@ export function applyReconciliationToCycleRows(
     rowsToUpsert,
     rowIdsToDelete,
   };
+}
+
+export interface RoadPlaceUpdateItem {
+  txDocId: string;
+  rowIndex: number;
+  buyer: string;
+  date: string;
+  oldPlace: string;
+  newPlace: string;
+}
+
+export interface RoadPlaceRepairPreview {
+  existingTransactionCount: number;
+  incomingTransactionCount: number;
+  matchedTransactions: number;
+  roadPlaceValuesToUpdate: number;
+  remainingMissingPlaces: number;
+  newTransactions: number;
+  changedTransactions: number;
+  potentialDuplicates: number;
+  unmatchedTransactions: number;
+  existingBrokerageTotal: number;
+  proposedBrokerageTotal: number;
+  updates: RoadPlaceUpdateItem[];
+}
+
+/**
+ * Mode A: Non-destructive metadata-only Road/Place repair preview.
+ * Matches incoming rows to existing transactions without creating duplicates
+ * or altering quantities, rates, amounts, brokerages, or bill numbers.
+ */
+export function computeRoadPlaceRepairPreview(params: {
+  existingRows: any[];
+  incomingValidRows: any[];
+  commissionType: 'fixed' | 'percentage';
+  commissionRate: number;
+  fixedRate: number;
+}): RoadPlaceRepairPreview {
+  const { existingRows, incomingValidRows, commissionType, commissionRate, fixedRate } = params;
+
+  let existingBrokerageTotal = 0;
+  const byFingerprint = new Map<string, Array<{ row: any; idx: number }>>();
+  const byFallbackKey = new Map<string, Array<{ row: any; idx: number }>>();
+
+  const makeFallbackKey = (r: any) => {
+    const d = formatDisplayDate(r['DATE'] || r['Date'] || r.date || '');
+    const b = normalizePartyName(r['BUYER NAME'] || r['BUYER'] || r.buyer || '');
+    const qty = (parseFloat(String(r['QUINTALS'] ?? r['QUANTITY'] ?? r['QTY'] ?? r['QTLS'] ?? r.quantity ?? 0)) || 0).toFixed(3);
+    const amt = (parseFloat(String(r['Net Amt.'] ?? r['AMOUNT'] ?? r['AMT'] ?? r.amount ?? 0)) || 0).toFixed(2);
+    return `${d}|${b}|${qty}|${amt}`;
+  };
+
+  existingRows.forEach((row, idx) => {
+    const calc = calculateRowBrokerage(row, commissionType, commissionRate, fixedRate);
+    existingBrokerageTotal += calc.commission;
+
+    const fp = row.__txFingerprint || computeTransactionFingerprint(row);
+    if (!byFingerprint.has(fp)) byFingerprint.set(fp, []);
+    byFingerprint.get(fp)!.push({ row, idx });
+
+    const fk = makeFallbackKey(row);
+    if (!byFallbackKey.has(fk)) byFallbackKey.set(fk, []);
+    byFallbackKey.get(fk)!.push({ row, idx });
+  });
+
+  const usedExistingIndices = new Set<number>();
+  const updates: RoadPlaceUpdateItem[] = [];
+  let matchedTransactions = 0;
+  let newTransactions = 0;
+  let potentialDuplicates = 0;
+  let remainingMissingPlaces = 0;
+
+  incomingValidRows.forEach((inc) => {
+    const fp = computeTransactionFingerprint(inc);
+    const fk = makeFallbackKey(inc);
+
+    const fpList = (byFingerprint.get(fp) || []).filter((c) => !usedExistingIndices.has(c.idx));
+    const fkList = fpList.length > 0 ? fpList : (byFallbackKey.get(fk) || []).filter((c) => !usedExistingIndices.has(c.idx));
+
+    if (fkList.length === 0) {
+      newTransactions++;
+      return;
+    }
+
+    if (fkList.length > 1) {
+      potentialDuplicates++;
+    }
+
+    const match = fkList[0];
+    usedExistingIndices.add(match.idx);
+    matchedTransactions++;
+
+    const oldPlace = cleanDisplayName(match.row['SHOP LOC'] || match.row['PLACE'] || match.row['ROAD'] || '');
+    const newPlace = cleanDisplayName(inc['SHOP LOC'] || inc['PLACE'] || inc['ROAD'] || '');
+
+    if (newPlace && newPlace !== oldPlace) {
+      updates.push({
+        txDocId: match.row.__txDocId || getCanonicalTransactionId(match.row, match.idx),
+        rowIndex: match.idx,
+        buyer: cleanDisplayName(match.row['BUYER NAME'] || match.row['BUYER'] || ''),
+        date: formatDisplayDate(match.row['DATE'] || match.row['Date'] || ''),
+        oldPlace: oldPlace || '(empty)',
+        newPlace,
+      });
+    } else if (!oldPlace && !newPlace) {
+      remainingMissingPlaces++;
+    }
+  });
+
+  const unmatchedTransactions = Math.max(0, existingRows.length - matchedTransactions);
+
+  return {
+    existingTransactionCount: existingRows.length,
+    incomingTransactionCount: incomingValidRows.length,
+    matchedTransactions,
+    roadPlaceValuesToUpdate: updates.length,
+    remainingMissingPlaces,
+    newTransactions,
+    changedTransactions: updates.length,
+    potentialDuplicates,
+    unmatchedTransactions,
+    existingBrokerageTotal: Math.round(existingBrokerageTotal * 100) / 100,
+    proposedBrokerageTotal: Math.round(existingBrokerageTotal * 100) / 100,
+    updates,
+  };
+}
+
+/**
+ * Apply Mode A Road/Place metadata updates to existing cycle rows in memory
+ * without altering any financial fields, doc IDs, or fingerprints.
+ */
+export function applyRoadPlaceUpdatesToRows(
+  existingRows: any[],
+  updates: RoadPlaceUpdateItem[]
+): any[] {
+  const byIdx = new Map<number, string>();
+  const byDocId = new Map<string, string>();
+  updates.forEach((u) => {
+    byIdx.set(u.rowIndex, u.newPlace);
+    if (u.txDocId) byDocId.set(u.txDocId, u.newPlace);
+  });
+
+  return existingRows.map((row, idx) => {
+    const nextPlace = (row.__txDocId && byDocId.get(row.__txDocId)) ?? byIdx.get(idx);
+    if (!nextPlace) return row;
+    return {
+      ...row,
+      'SHOP LOC': nextPlace,
+    };
+  });
 }

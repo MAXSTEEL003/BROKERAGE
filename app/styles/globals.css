@@ -719,6 +719,20 @@ input[type="number"] {
    ACCESSIBILITY: REDUCED MOTION
    ============================================================================ */
 
+/* Consistent Application Stacking Layers */
+:root {
+  --z-base: 0;
+  --z-card: 10;
+  --z-sticky-header: 20;
+  --z-toolbar: 30;
+  --z-dropdown: 100;
+  --z-modal-backdrop: 1000;
+  --z-modal-content: 1010;
+  --z-nested-modal-backdrop: 1100;
+  --z-nested-modal-content: 1110;
+  --z-toast: 1200;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .liquid-enter,
   .liquid-enter-delay-1,

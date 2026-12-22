@@ -17,7 +17,14 @@ import {
   executeLegacyMigration,
   MigrationDryRunReport,
 } from '../lib/migration';
+import {
+  AuditProgressUpdate,
+  CycleRecoveryDryRunPlan,
+  executeCycleRecoveryPlan,
+  fetchCycleRecoveryDryRun,
+} from '../lib/cycleReconciliation';
 import AppleGlassSelect from './AppleGlassSelect';
+import PortalModal from './PortalModal';
 
 interface BillingCycleBarProps {
   cycles: BillingCycle[];
@@ -26,6 +33,7 @@ interface BillingCycleBarProps {
   onSelectCycle: (cycleId: string) => void;
   onCreateCycle: (cycle: BillingCycle) => void;
   onStartReupload?: (batch: ImportBatchMeta) => void;
+  onOpenRepairDataset?: () => void;
   onRestoreVersion?: (batch: ImportBatchMeta, version: ImportVersionRecord) => void;
 }
 
@@ -36,6 +44,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
   onSelectCycle,
   onCreateCycle,
   onStartReupload,
+  onOpenRepairDataset,
   onRestoreVersion,
 }) => {
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -52,6 +61,16 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
   const [migrationReport, setMigrationReport] = useState<MigrationDryRunReport | null>(null);
   const [migrationLoading, setMigrationLoading] = useState(false);
   const [migrationStatusMsg, setMigrationStatusMsg] = useState('');
+
+  const [showRecoveryModal, setShowRecoveryModal] = useState(false);
+  const [showConfirmRecoveryModal, setShowConfirmRecoveryModal] = useState(false);
+  const [recoveryPlan, setRecoveryPlan] = useState<CycleRecoveryDryRunPlan | null>(null);
+  const [recoveryLoading, setRecoveryLoading] = useState(false);
+  const [recoveryStatusMsg, setRecoveryStatusMsg] = useState('');
+  const [auditProgress, setAuditProgress] = useState<AuditProgressUpdate | null>(null);
+  const [auditElapsedMs, setAuditElapsedMs] = useState(0);
+  const recoveryAbortRef = React.useRef<AbortController | null>(null);
+  const recoveryInFlightRef = React.useRef(false);
 
   const handleOpenCreate = () => {
     setCreateError('');
@@ -130,7 +149,94 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
     }
   };
 
-  const importHistory = activeCycle.importHistory || [];
+  const handleRunRecoveryDryRun = async () => {
+    if (recoveryLoading) return;
+    recoveryAbortRef.current?.abort();
+    const controller = new AbortController();
+    recoveryAbortRef.current = controller;
+
+    setShowRecoveryModal(true);
+    setRecoveryLoading(true);
+    setRecoveryPlan(null);
+    setRecoveryStatusMsg('');
+    setAuditElapsedMs(0);
+    setAuditProgress({
+      stage: 'loading_collections',
+      message: 'Loading collection records...',
+      completed: 0,
+      total: 0,
+      elapsedMs: 0,
+    });
+
+    const startTime = Date.now();
+    const timer = window.setInterval(() => {
+      setAuditElapsedMs(Date.now() - startTime);
+    }, 200);
+
+    try {
+      const plan = await fetchCycleRecoveryDryRun({
+        concurrency: 10,
+        signal: controller.signal,
+        onProgress: (update) => {
+          setAuditProgress(update);
+        },
+      });
+      setRecoveryPlan(plan);
+      setAuditElapsedMs(plan.auditMetrics?.totalDurationMs ?? Date.now() - startTime);
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        setRecoveryStatusMsg('Audit cancelled by administrator.');
+      } else {
+        setRecoveryStatusMsg(`Dry-run failed: ${err?.message || 'Unknown error'}`);
+      }
+    } finally {
+      window.clearInterval(timer);
+      recoveryAbortRef.current = null;
+      setRecoveryLoading(false);
+    }
+  };
+
+  const handleCancelRecoveryDryRun = () => {
+    recoveryAbortRef.current?.abort();
+  };
+
+  const handleDownloadRecoveryBackup = () => {
+    if (!recoveryPlan) return;
+    const blob = new Blob([JSON.stringify(recoveryPlan.backupSnapshot, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `brokerage_collection_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExecuteRecovery = async () => {
+    if (!recoveryPlan || recoveryPlan.corrections.length === 0 || recoveryInFlightRef.current) return;
+    recoveryInFlightRef.current = true;
+    setShowConfirmRecoveryModal(false);
+    setRecoveryLoading(true);
+    setRecoveryStatusMsg('');
+    try {
+      const { aprJulRestored, augCleared, skippedStale } = await executeCycleRecoveryPlan(recoveryPlan);
+      const updated = await fetchCycleRecoveryDryRun();
+      setRecoveryPlan(updated);
+      setRecoveryStatusMsg(
+        `Approved recovery complete: restored ${aprJulRestored} April–July entries, cleared ${augCleared} contaminated August entries${skippedStale ? `, skipped ${skippedStale} stale records` : ''}. All stale local caches invalidated.`
+      );
+    } catch (err: any) {
+      setRecoveryStatusMsg(`Recovery failed: ${err?.message || 'Unknown error'}`);
+    } finally {
+      recoveryInFlightRef.current = false;
+      setRecoveryLoading(false);
+    }
+  };
+
+  const importHistory = activeCycle.isJointView
+    ? cycles
+        .filter((c) => !c.isJointView && (!activeCycle.sourceCycleIds || activeCycle.sourceCycleIds.includes(c.id)))
+        .flatMap((c) => c.importHistory || [])
+    : activeCycle.importHistory || [];
   const years = Array.from({ length: 11 }, (_, i) => 2022 + i);
 
   return (
@@ -161,7 +267,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
           >
             Billing Cycle:
           </label>
-          <div style={{ width: '310px', maxWidth: '100%', flexShrink: 0 }}>
+          <div style={{ minWidth: '280px' }}>
             <AppleGlassSelect
               id="billing-cycle-select"
               value={activeCycle.id}
@@ -184,12 +290,25 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
               borderRadius: '999px',
               fontSize: '12px',
               fontWeight: 600,
-              whiteSpace: 'nowrap',
-              fontVariantNumeric: 'tabular-nums',
             }}
           >
             Active Period: {activeCycle.periodLabel} · {transactionCount} txns
           </span>
+          {activeCycle.isJointView && (
+            <span
+              style={{
+                background: 'rgba(59, 130, 246, 0.18)',
+                border: '1px solid rgba(96, 165, 250, 0.45)',
+                color: '#1D4ED8',
+                padding: '4px 10px',
+                borderRadius: '999px',
+                fontSize: '12px',
+                fontWeight: 600,
+              }}
+            >
+              Joint View (Read-Only)
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
@@ -225,6 +344,36 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
               }}
             >
               Legacy Migration
+            </button>
+          )}
+
+          {!activeCycle.isJointView && onOpenRepairDataset && (
+            <button
+              type="button"
+              onClick={onOpenRepairDataset}
+              className="liquid-btn-secondary liquid-btn-compact"
+              title="Repair missing Road/Place fields or reconcile corrected Excel dataset"
+            >
+              🛠 Repair / Re-seed Dataset
+            </button>
+          )}
+
+          {!activeCycle.isJointView && (
+            <button
+              type="button"
+              onClick={handleRunRecoveryDryRun}
+              style={{
+                background: 'rgba(59, 130, 246, 0.18)',
+                color: '#1D4ED8',
+                border: '1px solid rgba(96, 165, 250, 0.4)',
+                borderRadius: '6px',
+                padding: '6px 12px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Reconciliation Audit (Dry-Run)
             </button>
           )}
         </div>
@@ -268,7 +417,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                       <span style={{ color: '#15803D' }}>{batch.uploadPeriod || activeCycle.periodLabel}</span> ·{' '}
                       <span>{batch.transactionCount ?? batch.importedRowCount} txns</span>
                     </div>
-                    {onStartReupload && (
+                    {onStartReupload && !activeCycle.isJointView && (
                       <button
                         type="button"
                         onClick={() => onStartReupload(batch)}
@@ -303,7 +452,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                     <span>Skipped Dupes: {batch.duplicateSkippedCount} | Out-of-Period: {batch.outOfPeriodCount} | Invalid Dates: {batch.invalidDateCount}</span>
                   </div>
                   {batch.versions && batch.versions.length > 1 && (
-                    <div style={{ marginTop: '4px', paddingTop: '4px', borderTop: '1px solid rgba(0, 0, 0, 0.04)', fontSize: '11px' }}>
+                    <div style={{ marginTop: '4px', paddingTop: '4px', borderTop: '1px solid #EAEAEF', fontSize: '11px' }}>
                       <strong style={{ color: '#52525B' }}>Version History:</strong>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '3px' }}>
                         {batch.versions.map((v) => (
@@ -341,197 +490,347 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
         </div>
       )}
 
-      {showCreateModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1200,
-            background: 'rgba(29, 29, 31, 0.30)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1rem',
-          }}
+      <PortalModal
+        isOpen={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="Create New Billing Cycle"
+        maxWidth="440px"
+        borderColor="rgba(59, 130, 246, 0.45)"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(false)}
+              className="liquid-btn-secondary liquid-btn-compact"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="create-billing-cycle-form"
+              className="liquid-btn-primary liquid-btn-compact"
+            >
+              Create Cycle
+            </button>
+          </>
+        }
+      >
+        <form
+          id="create-billing-cycle-form"
+          onSubmit={handleCreateSubmit}
+          style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}
         >
-          <form
-            onSubmit={handleCreateSubmit}
-            style={{
-              background: '#FFFFFF',
-              border: '1px solid rgba(59, 130, 246, 0.45)',
-              borderRadius: '12px',
-              padding: '1.25rem',
-              width: '100%',
-              maxWidth: '440px',
-              color: '#1D1D1F',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.85rem',
-            }}
-          >
-            <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>Create New Billing Cycle</h3>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
+            Cycle Name (optional)
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="e.g. January – March 2027"
+              style={{ padding: '7px 10px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7' }}
+            />
+          </label>
 
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
-              Cycle Name (optional)
-              <input
-                type="text"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="e.g. January – March 2027"
-                style={{ padding: '7px 10px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }}
-              />
+              Start Month
+              <select
+                value={startMonth}
+                onChange={(e) => setStartMonth(Number(e.target.value))}
+                style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7' }}
+              >
+                {MONTH_NAMES.map((m, i) => (
+                  <option key={m} value={i + 1}>{m}</option>
+                ))}
+              </select>
             </label>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
-                Start Month
-                <select
-                  value={startMonth}
-                  onChange={(e) => setStartMonth(Number(e.target.value))}
-                  style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }}
-                >
-                  {MONTH_NAMES.map((m, i) => (
-                    <option key={m} value={i + 1}>{m}</option>
-                  ))}
-                </select>
-              </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
+              Start Year
+              <select
+                value={startYear}
+                onChange={(e) => setStartYear(Number(e.target.value))}
+                style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7' }}
+              >
+                {years.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            </label>
 
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
-                Start Year
-                <select
-                  value={startYear}
-                  onChange={(e) => setStartYear(Number(e.target.value))}
-                  style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }}
-                >
-                  {years.map((y) => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-              </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
+              End Month
+              <select
+                value={endMonth}
+                onChange={(e) => setEndMonth(Number(e.target.value))}
+                style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7' }}
+              >
+                {MONTH_NAMES.map((m, i) => (
+                  <option key={m} value={i + 1}>{m}</option>
+                ))}
+              </select>
+            </label>
 
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
-                End Month
-                <select
-                  value={endMonth}
-                  onChange={(e) => setEndMonth(Number(e.target.value))}
-                  style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }}
-                >
-                  {MONTH_NAMES.map((m, i) => (
-                    <option key={m} value={i + 1}>{m}</option>
-                  ))}
-                </select>
-              </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
+              End Year
+              <select
+                value={endYear}
+                onChange={(e) => setEndYear(Number(e.target.value))}
+                style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7' }}
+              >
+                {years.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            </label>
+          </div>
 
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
-                End Year
-                <select
-                  value={endYear}
-                  onChange={(e) => setEndYear(Number(e.target.value))}
-                  style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }}
-                >
-                  {years.map((y) => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
+          <div style={{ fontSize: '12px', color: '#6E6E73' }}>
+            Permanent Cycle ID: <code>{createBillingCycleId(startYear, startMonth, endYear, endMonth)}</code>
+          </div>
 
-            <div style={{ fontSize: '12px', color: '#6E6E73' }}>
-              Permanent Cycle ID: <code>{createBillingCycleId(startYear, startMonth, endYear, endMonth)}</code>
-            </div>
+          {createError && (
+            <div style={{ color: '#B91C1C', fontSize: '12px', fontWeight: 600 }}>{createError}</div>
+          )}
+        </form>
+      </PortalModal>
 
-            {createError && (
-              <div style={{ color: '#B91C1C', fontSize: '12px', fontWeight: 600 }}>{createError}</div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.25rem' }}>
+      <PortalModal
+        isOpen={showMigrationModal}
+        onClose={() => setShowMigrationModal(false)}
+        title="Legacy Collection Migration (Dry-Run & Confirm)"
+        maxWidth="540px"
+        borderColor="rgba(251, 191, 36, 0.45)"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowMigrationModal(false)}
+              className="liquid-btn-secondary liquid-btn-compact"
+            >
+              Close
+            </button>
+            {migrationReport && migrationReport.recordsToMigrateCount > 0 && (
               <button
                 type="button"
-                onClick={() => setShowCreateModal(false)}
-                style={{ padding: '7px 14px', borderRadius: '6px', background: '#EAEAEF', color: '#1D1D1F', border: '1px solid #D2D2D7', cursor: 'pointer' }}
+                disabled={migrationLoading}
+                onClick={handleConfirmMigration}
+                className="liquid-btn-amber liquid-btn-compact"
               >
-                Cancel
+                Confirm &amp; Migrate ({migrationReport.recordsToMigrateCount})
               </button>
-              <button
-                type="submit"
-                style={{ padding: '7px 14px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}
-              >
-                Create Cycle
-              </button>
+            )}
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '13px' }}>
+          {migrationLoading && <div>Checking Firestore legacy records...</div>}
+          {migrationReport && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', background: '#F5F5F7', padding: '0.75rem', borderRadius: '8px' }}>
+              <div>Target Cycle: <strong>{migrationReport.targetCycleId}</strong></div>
+              <div>Legacy Document Exists: <strong>{migrationReport.legacyDocExists ? 'Yes' : 'No'}</strong></div>
+              <div>Source Unique Buyers: <strong>{migrationReport.sourceCounts.uniqueBuyers}</strong></div>
+              <div>Already Migrated (Skipped): <strong>{migrationReport.existingMigratedCount}</strong></div>
+              <div>Pending Migration: <strong>{migrationReport.recordsToMigrateCount}</strong></div>
+              <div>Source Received Total: <strong>₹{migrationReport.sourceReceivedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
+              <div>Pending Migrated Received Total: <strong>₹{migrationReport.migratedReceivedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
+              <div>Ambiguous Records Flagged: <strong>{migrationReport.ambiguousRecords.length}</strong></div>
             </div>
-          </form>
+          )}
+          {migrationStatusMsg && (
+            <div style={{ color: '#15803D', fontWeight: 600 }}>{migrationStatusMsg}</div>
+          )}
         </div>
-      )}
+      </PortalModal>
 
-      {showMigrationModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1200,
-            background: 'rgba(29, 29, 31, 0.30)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1rem',
-          }}
-        >
-          <div
-            style={{
-              background: '#FFFFFF',
-              border: '1px solid rgba(251, 191, 36, 0.45)',
-              borderRadius: '12px',
-              padding: '1.25rem',
-              width: '100%',
-              maxWidth: '540px',
-              color: '#1D1D1F',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.75rem',
-              fontSize: '13px',
-            }}
-          >
-            <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-              Legacy Collection Migration (Dry-Run &amp; Confirm)
-            </h3>
-            {migrationLoading && <div>Checking Firestore legacy records...</div>}
-            {migrationReport && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', background: '#F5F5F7', padding: '0.75rem', borderRadius: '8px' }}>
-                <div>Target Cycle: <strong>{migrationReport.targetCycleId}</strong></div>
-                <div>Legacy Document Exists: <strong>{migrationReport.legacyDocExists ? 'Yes' : 'No'}</strong></div>
-                <div>Source Unique Buyers: <strong>{migrationReport.sourceCounts.uniqueBuyers}</strong></div>
-                <div>Already Migrated (Skipped): <strong>{migrationReport.existingMigratedCount}</strong></div>
-                <div>Pending Migration: <strong>{migrationReport.recordsToMigrateCount}</strong></div>
-                <div>Source Received Total: <strong>₹{migrationReport.sourceReceivedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
-                <div>Pending Migrated Received Total: <strong>₹{migrationReport.migratedReceivedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
-                <div>Ambiguous Records Flagged: <strong>{migrationReport.ambiguousRecords.length}</strong></div>
-              </div>
-            )}
-            {migrationStatusMsg && (
-              <div style={{ color: '#15803D', fontWeight: 600 }}>{migrationStatusMsg}</div>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+      <PortalModal
+        isOpen={showRecoveryModal}
+        onClose={() => {
+          if (recoveryLoading) handleCancelRecoveryDryRun();
+          setShowRecoveryModal(false);
+        }}
+        title="Cycle Collection Reconciliation & Recovery (Dry-Run)"
+        subtitle="Read-only inspection of April–July 2026 and August–November 2026 collection records."
+        maxWidth="900px"
+        borderColor="rgba(96, 165, 250, 0.45)"
+        footer={
+          <>
+            {recoveryLoading && (
               <button
                 type="button"
-                onClick={() => setShowMigrationModal(false)}
-                style={{ padding: '7px 14px', borderRadius: '6px', background: '#EAEAEF', color: '#1D1D1F', border: '1px solid #D2D2D7', cursor: 'pointer' }}
+                onClick={handleCancelRecoveryDryRun}
+                className="liquid-btn-amber liquid-btn-compact"
               >
-                Close
+                Cancel Audit
               </button>
-              {migrationReport && migrationReport.recordsToMigrateCount > 0 && (
-                <button
-                  type="button"
-                  disabled={migrationLoading}
-                  onClick={handleConfirmMigration}
-                  style={{ padding: '7px 14px', borderRadius: '6px', background: '#d97706', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  Confirm &amp; Migrate ({migrationReport.recordsToMigrateCount})
-                </button>
+            )}
+            {recoveryPlan && (
+              <button
+                type="button"
+                onClick={handleDownloadRecoveryBackup}
+                className="liquid-btn-success liquid-btn-compact"
+              >
+                Download JSON Backup
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (recoveryLoading) handleCancelRecoveryDryRun();
+                setShowRecoveryModal(false);
+              }}
+              className="liquid-btn-secondary liquid-btn-compact"
+            >
+              Close
+            </button>
+            {recoveryPlan && recoveryPlan.corrections.length > 0 && (
+              <button
+                type="button"
+                disabled={recoveryLoading || Boolean(recoveryPlan.isIncompleteAudit)}
+                title={
+                  recoveryPlan.isIncompleteAudit
+                    ? 'Recovery disabled: incomplete audit due to failed Firestore reads'
+                    : undefined
+                }
+                onClick={() => setShowConfirmRecoveryModal(true)}
+                className="liquid-btn-danger liquid-btn-compact"
+              >
+                Approve &amp; Execute Recovery ({recoveryPlan.corrections.length})
+              </button>
+            )}
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '12.5px' }}>
+          {recoveryLoading && (
+            <div style={{ background: '#F5F5F7', border: '1px solid rgba(56,189,248,0.35)', borderRadius: '8px', padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#1D4ED8', fontWeight: 600 }}>
+                  <span className="liquid-spinner" />
+                  {auditProgress?.message || 'Loading collection records...'}
+                </span>
+                <span style={{ fontFamily: 'monospace', color: '#6E6E73' }}>
+                  {(auditElapsedMs / 1000).toFixed(1)}s
+                </span>
+              </div>
+              {auditProgress && auditProgress.total > 0 && (
+                <div style={{ width: '100%', height: '6px', background: '#FFFFFF', borderRadius: '999px', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.min(100, Math.round((auditProgress.completed / auditProgress.total) * 100))}%`,
+                      height: '100%',
+                      background: 'linear-gradient(90deg, #38bdf8, #34d399)',
+                      transition: 'width 150ms ease-out',
+                    }}
+                  />
+                </div>
               )}
             </div>
-          </div>
+          )}
+          {recoveryPlan && (
+            <>
+              {recoveryPlan.isIncompleteAudit && (
+                <div style={{ background: 'rgba(239,68,68,0.18)', border: '1px solid rgba(248,113,113,0.55)', borderRadius: '8px', padding: '0.65rem', color: '#fecaca', fontSize: '12px' }}>
+                  <strong>Incomplete Audit Warning:</strong>{' '}
+                  {recoveryPlan.failedLedgerBuyerIds?.length || 0} buyer ledger read(s) failed and cannot be assumed empty. Recovery approval is disabled until all required reads succeed.
+                </div>
+              )}
+              {recoveryPlan.auditMetrics && (
+                <div style={{ fontSize: '11.5px', color: '#6E6E73', display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
+                  <span>Status: <strong style={{ color: '#15803D' }}>Audit completed</strong></span>
+                  <span>Elapsed: <strong>{(recoveryPlan.auditMetrics.totalDurationMs / 1000).toFixed(2)}s</strong></span>
+                  <span>Collections: <strong>{recoveryPlan.auditMetrics.collectionFetchMs}ms</strong></span>
+                  <span>Ledgers ({recoveryPlan.auditMetrics.uniqueBuyerCount}): <strong>{recoveryPlan.auditMetrics.ledgerFetchMs}ms</strong></span>
+                  <span>Queries: <strong>{recoveryPlan.auditMetrics.firestoreQueryCount}</strong></span>
+                </div>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.5rem', background: '#F5F5F7', padding: '0.75rem', borderRadius: '8px' }}>
+                <div>Legacy Buyers: <strong>{recoveryPlan.legacyBuyerCount}</strong></div>
+                <div>Legacy Total: <strong>₹{recoveryPlan.legacyTotalReceived.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
+                <div>Apr–Jul Existing: <strong>₹{recoveryPlan.aprJulExistingTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
+                <div>Aug–Nov Existing: <strong>₹{recoveryPlan.augNovExistingTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
+                <div>Proposed Corrections: <strong>{recoveryPlan.corrections.length}</strong></div>
+                <div>Flagged Conflicts: <strong style={{ color: recoveryPlan.conflicts.length > 0 ? '#f87171' : '#34d399' }}>{recoveryPlan.conflicts.length}</strong></div>
+                <div>Aug Ledger Credits: <strong style={{ color: recoveryPlan.ledgerContaminatedCredits.length > 0 ? '#fbbf24' : '#34d399' }}>{recoveryPlan.ledgerContaminatedCredits.length}</strong></div>
+              </div>
+              {recoveryPlan.conflicts.length > 0 && (
+                <div style={{ background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(248,113,113,0.4)', borderRadius: '8px', padding: '0.6rem', color: '#fecaca', fontSize: '11.5px' }}>
+                  <strong>Conflicting Legacy Fields Flagged ({recoveryPlan.conflicts.length}) — excluded from auto-correction:</strong>{' '}
+                  {recoveryPlan.conflicts.map((cf) => `${cf.buyerOrKey} (nested: ${cf.nestedValue}, dotted: ${cf.dottedValue})`).join('; ')}
+                </div>
+              )}
+              {recoveryPlan.corrections.length > 0 ? (
+                <div style={{ maxHeight: '340px', overflowY: 'auto', border: '1px solid #D2D2D7', borderRadius: '8px' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
+                    <thead style={{ background: '#F5F5F7', position: 'sticky', top: 0, zIndex: 20 }}>
+                      <tr>
+                        <th style={{ padding: '6px', textAlign: 'left' }}>Buyer</th>
+                        <th style={{ padding: '6px', textAlign: 'left' }}>Cycle</th>
+                        <th style={{ padding: '6px', textAlign: 'right' }}>Existing</th>
+                        <th style={{ padding: '6px', textAlign: 'right' }}>Correct</th>
+                        <th style={{ padding: '6px', textAlign: 'right' }}>Diff</th>
+                        <th style={{ padding: '6px', textAlign: 'left' }}>Proposed Correction</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recoveryPlan.corrections.map((c, idx) => (
+                        <tr key={`${c.cycleId}-${c.docId}-${idx}`} style={{ borderTop: '1px solid rgba(148,163,184,0.12)' }}>
+                          <td style={{ padding: '5px 6px' }}>{c.buyerName}</td>
+                          <td style={{ padding: '5px 6px', fontFamily: 'monospace', fontSize: '10.5px' }}>{c.cycleId}</td>
+                          <td style={{ padding: '5px 6px', textAlign: 'right' }}>₹{c.existingReceivedAmount.toFixed(2)}</td>
+                          <td style={{ padding: '5px 6px', textAlign: 'right', color: '#15803D' }}>₹{c.correctReceivedAmount.toFixed(2)}</td>
+                          <td style={{ padding: '5px 6px', textAlign: 'right', color: c.difference < 0 ? '#f87171' : '#fbbf24' }}>{c.difference >= 0 ? '+' : ''}₹{c.difference.toFixed(2)}</td>
+                          <td style={{ padding: '5px 6px', color: '#52525B' }}>{c.proposedCorrection}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div style={{ color: '#15803D', fontWeight: 600 }}>
+                  No discrepancies detected. April–July matches legacy backup and August–November has ₹0.00 received.
+                </div>
+              )}
+            </>
+          )}
+          {recoveryStatusMsg && (
+            <div style={{ color: '#15803D', fontWeight: 600 }}>{recoveryStatusMsg}</div>
+          )}
         </div>
-      )}
+      </PortalModal>
+
+      <PortalModal
+        isOpen={showConfirmRecoveryModal}
+        onClose={() => !recoveryLoading && setShowConfirmRecoveryModal(false)}
+        title="Confirm Production Recovery"
+        nested
+        maxWidth="460px"
+        borderColor="rgba(239, 68, 68, 0.55)"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={recoveryLoading}
+              onClick={() => setShowConfirmRecoveryModal(false)}
+              className="liquid-btn-secondary liquid-btn-compact"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={recoveryLoading}
+              onClick={handleExecuteRecovery}
+              className="liquid-btn-danger liquid-btn-compact"
+            >
+              {recoveryLoading ? 'Executing...' : 'Yes, Execute Recovery'}
+            </button>
+          </>
+        }
+      >
+        <div style={{ fontSize: '13px', color: '#1D1D1F', lineHeight: 1.5 }}>
+          This will apply <strong>{recoveryPlan?.corrections.length || 0}</strong> verified corrections to Firestore (preserving transactions, generated bills, and buyer policies). Make sure you have downloaded the JSON backup first.
+        </div>
+      </PortalModal>
     </div>
   );
 };

@@ -14,6 +14,16 @@ import {
   filterSheetRowsByDateSelection,
 } from '../lib/excelReupload';
 import { saveSnapshotToIdb } from '../lib/indexedDbCache';
+import {
+  CANONICAL_EXCEL_FIELDS,
+  CanonicalExcelField,
+  ExcelColumnMapping,
+  applyColumnMappingToRawRows,
+  detectExcelColumnMapping,
+  extractColumnSamples,
+  loadSavedColumnMapping,
+  saveColumnMapping,
+} from '../lib/excelColumnMapping';
 
 export interface ExcelImportResult {
   rows: any[];
@@ -52,6 +62,7 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
   const [importMode, setImportMode] = useState<'append' | 'replace'>('append');
   const [confirmReplaceChecked, setConfirmReplaceChecked] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
+  const [columnMapping, setColumnMapping] = useState<ExcelColumnMapping>({});
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -77,6 +88,14 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
         // Default to sheets that have at least 1 in-period row, or first sheet
         const withInPeriod = sheetSummaries.filter((s) => s.inPeriodRows > 0).map((s) => s.sheetName);
         const initialSheets = withInPeriod.length > 0 ? withInPeriod : [sheetSummaries[0].sheetName];
+        const firstHeaders = Array.from(
+          new Set(
+            sheetSummaries
+              .filter((s) => initialSheets.includes(s.sheetName))
+              .flatMap((s) => s.rawHeaders || [])
+          )
+        );
+        setColumnMapping(detectExcelColumnMapping(firstHeaders, loadSavedColumnMapping()));
 
         setPendingUpload({
           fileName: file.name,
@@ -101,10 +120,30 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
     reader.readAsArrayBuffer(file);
   };
 
+  const mappingMeta = useMemo(() => {
+    if (!pendingUpload) return { headers: [] as string[], samples: {} as Record<string, string> };
+    const selectedSummaries = pendingUpload.sheetSummaries.filter((s) =>
+      pendingUpload.selectedSheets.includes(s.sheetName)
+    );
+    const headers = Array.from(new Set(selectedSummaries.flatMap((s) => s.rawHeaders || [])));
+    const rawRows = selectedSummaries.flatMap((s) => s.rawJsonRows || []);
+    return { headers, samples: extractColumnSamples(headers, rawRows) };
+  }, [pendingUpload]);
+
   const filteredPreview = useMemo(() => {
     if (!pendingUpload) return null;
+    const mappedSummaries = pendingUpload.sheetSummaries.map((s) => {
+      if (!pendingUpload.selectedSheets.includes(s.sheetName) || !s.rawJsonRows) return s;
+      const remapped = applyColumnMappingToRawRows(s.rawJsonRows, columnMapping);
+      const mergedRows = s.normalizedRows.map((nr, i) => ({
+        ...nr,
+        ...(remapped[i]?.['SHOP LOC'] !== undefined ? { 'SHOP LOC': remapped[i]['SHOP LOC'] } : {}),
+        ...(remapped[i]?.['BUYER NAME'] ? { 'BUYER NAME': remapped[i]['BUYER NAME'] } : {}),
+      }));
+      return { ...s, normalizedRows: mergedRows };
+    });
     const base = filterSheetRowsByDateSelection(
-      pendingUpload.sheetSummaries,
+      mappedSummaries,
       pendingUpload.selectedSheets,
       dateFilter,
       activeCycle
@@ -198,6 +237,7 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
     };
 
     const shopLocMap = filteredPreview.shopLocMap;
+    saveColumnMapping(columnMapping);
     setPendingUpload(null);
     setConfirmReplaceChecked(false);
     setError('');
@@ -432,6 +472,50 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
                   [Invalid Date · {r.__sheetName}] Raw: &quot;{String(r['DATE'] || r['Date'] || '')}&quot; | Buyer: {r['BUYER NAME'] || '-'}
                 </div>
               ))}
+            </div>
+          )}
+
+          {mappingMeta.headers.length > 0 && (
+            <div style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: '8px', padding: '0.55rem' }}>
+              <div style={{ fontWeight: 600, marginBottom: '0.35rem', color: '#93c5fd', fontSize: '12px' }}>
+                Excel Column Mapping (Buyer Place / Road preserved separately from Miller)
+              </div>
+              <div style={{ maxHeight: '170px', overflowY: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
+                  <thead>
+                    <tr style={{ color: '#94a3b8', borderBottom: '1px solid #334155' }}>
+                      <th style={{ padding: '4px', textAlign: 'left' }}>Application Field</th>
+                      <th style={{ padding: '4px', textAlign: 'left' }}>Excel Column</th>
+                      <th style={{ padding: '4px', textAlign: 'left' }}>Sample Value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {CANONICAL_EXCEL_FIELDS.map((f) => {
+                      const selCol = columnMapping[f.field] || '';
+                      return (
+                        <tr key={f.field} style={{ borderTop: '1px solid rgba(51,65,85,0.5)' }}>
+                          <td style={{ padding: '3px 4px', fontWeight: 600 }}>{f.label}</td>
+                          <td style={{ padding: '3px 4px' }}>
+                            <select
+                              value={selCol}
+                              onChange={(e) =>
+                                setColumnMapping((prev) => ({ ...prev, [f.field]: e.target.value || undefined }))
+                              }
+                              style={{ width: '100%', padding: '2px 4px', background: '#1e293b', color: '#f8fafc', border: '1px solid #334155', borderRadius: '4px', fontSize: '11px' }}
+                            >
+                              <option value="">-- Not Mapped --</option>
+                              {mappingMeta.headers.map((h) => (
+                                <option key={h} value={h}>{h}</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td style={{ padding: '3px 4px', color: '#38bdf8' }}>{selCol ? mappingMeta.samples[selCol] || '—' : '—'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 

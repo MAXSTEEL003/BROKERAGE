@@ -1,33 +1,67 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef, useDeferredValue } from 'react';
 import dynamic from 'next/dynamic';
+import { createPortal } from 'react-dom';
 import {
   ALL_PERIODS_KEY,
   isFirebaseConfigured,
   subscribeToCycleCollectionEntries,
-  saveCycleCollectionEntriesToFirestore,
-  saveCycleBuyerEntryToFirestore,
+  saveCycleBuyerFieldUpdateToFirestore,
   saveBuyerLedgerEntryToFirestore,
   makeReceivedAmountMapKey,
   parseReceivedAmountMapKey,
 } from '../lib/firebase';
-import { BillingCycle, HISTORICAL_CYCLE_ID, getCycleStorageKey, normalizePartyName } from '../lib/billingCycles';
-import { parseTransactionDate, getMonthYearLabel } from '../lib/dateUtils';
+import {
+  CollectionSnapshotMeta,
+  EMPTY_CYCLE_COLLECTION_DATA,
+  PendingBuyerFieldEdit,
+  ScopedCollectionEditQueue,
+  applyPendingEditsOverlay,
+  onCycleWriteSuspensionChange,
+  reconcileCollectionSnapshot,
+  reconcileCycleRecoveryVersionInLocalCache,
+  writeCycleCollectionToLocalCache,
+} from '../lib/collectionPersistence';
+import {
+  BillingCycle,
+  CycleCollectionEntriesData,
+  GeneratedBillRecord,
+  HISTORICAL_CYCLE_ID,
+  NEW_CYCLE_ID,
+  canonicalBuyerLookupKey,
+  encodeFirestoreDocId,
+  getCycleDateBounds,
+  getCycleStorageKey,
+  normalizePartyName,
+} from '../lib/billingCycles';
+import {
+  BuyerAliasRegistry,
+  createEmptyBuyerAliasRegistry,
+  matchesCollectionSearchQuery,
+  resolveBuyerAliasDisplayName,
+} from '../lib/buyerAliases';
+const BuyerNameAuditModal = dynamic(() => import('./BuyerNameAuditModal'), {
+  ssr: false,
+});
+import { parseTransactionDate, getMonthYearLabel, isDateInRange } from '../lib/dateUtils';
 import {
   BuyerDetailState,
   BuyerLedgerEntry,
   getPermanentBuyerId,
   recomputeLedgerRunningBalances,
 } from '../lib/buyerLedger';
-import AppleGlassSelect from './AppleGlassSelect';
-
 const BuyerDetailPanel = dynamic(() => import('./BuyerDetailPanel'), {
   ssr: false,
   loading: () => (
-    <div style={{ padding: '1rem 1.25rem', color: '#6E6E73', fontSize: '12px' }}>
-      Loading buyer ledger &amp; billing details...
+    <div style={{ padding: '1rem', fontSize: '12.5px', color: '#6E6E73' }}>
+      Loading buyer details...
     </div>
   ),
 });
+import AppleGlassSelect from './AppleGlassSelect';
+import {
+  BuyerPeriodBreakdownRow,
+  computeJointViewBuyerAggregations,
+} from '../lib/jointView';
 
 interface BankDetails {
   accName: string;
@@ -51,7 +85,12 @@ interface Props {
   places?: string[];
   showGstInPdf?: boolean;
   activeCycle: BillingCycle;
+  cycles?: BillingCycle[];
   allTransactions?: any[];
+  generatedBills?: Record<string, GeneratedBillRecord>;
+  buyerAliasRegistry?: BuyerAliasRegistry;
+  onBuyerAliasRegistryUpdated?: (next: BuyerAliasRegistry) => void;
+  onCycleTransactionsUpdated?: (cycleId: string, updatedRows: any[]) => void;
 }
 
 const DEFAULT_BANK: BankDetails = {
@@ -99,16 +138,30 @@ export const CollectionStatus: React.FC<Props> = ({
   places = [],
   showGstInPdf = true,
   activeCycle,
+  cycles = [],
   allTransactions,
+  generatedBills = {},
+  buyerAliasRegistry = createEmptyBuyerAliasRegistry(),
+  onBuyerAliasRegistryUpdated,
+  onCycleTransactionsUpdated,
 }) => {
   const [expandedBuyer, setExpandedBuyer] = useState<string | null>(null);
+  const [showBuyerAuditModal, setShowBuyerAuditModal] = useState(false);
   const [externalLedgerTick, setExternalLedgerTick] = useState(0);
+  const [sourceEntriesByCycle, setSourceEntriesByCycle] = useState<Record<string, CycleCollectionEntriesData>>({});
   const activeCycleIdRef = useRef(activeCycle.id);
   activeCycleIdRef.current = activeCycle.id;
+  const hydratedCycleRef = useRef<string | null>(null);
+  const [stateCycleId, setStateCycleId] = useState<string>(activeCycle.id);
+  const isJointView = Boolean(activeCycle.isJointView);
 
   const readCycleMap = <T,>(key: string, fallback: T): T => {
     if (typeof window === 'undefined') return fallback;
     try {
+      const cycleMeta = cycles.find((c) => c.id === activeCycle.id) || activeCycle;
+      if (cycleMeta.collectionRecoveryVersion) {
+        reconcileCycleRecoveryVersionInLocalCache(activeCycle.id, cycleMeta.collectionRecoveryVersion);
+      }
       const stored = localStorage.getItem(getCycleStorageKey(activeCycle.id, key));
       return stored ? JSON.parse(stored) : fallback;
     } catch {
@@ -169,6 +222,7 @@ export const CollectionStatus: React.FC<Props> = ({
   const [selectedPlaces, setSelectedPlaces] = useState<string[]>(() => getStoredJSON('collection_selectedPlaces', ['all']));
   const [buyerSearch, setBuyerSearch] = useState<string>(() => getStoredString('collection_buyerSearch', ''));
   const deferredBuyerSearch = useDeferredValue(buyerSearch);
+  const pdfExportingRef = useRef(false);
 
   // PDF Generation Modal State with localStorage persistence
   const [showPdfModal, setShowPdfModal] = useState(false);
@@ -189,42 +243,77 @@ export const CollectionStatus: React.FC<Props> = ({
   const [pdfIncludeRemarksCol, setPdfIncludeRemarksCol] = useState(() => getStoredBool('collection_pdfIncludeRemarksCol', true));
   const [pdfIncludeQRCode, setPdfIncludeQRCode] = useState(() => getStoredBool('collection_pdfIncludeQRCode', false));
 
-  // Persist state updates to cycle-namespaced localStorage
+  // Persist state updates ONLY after stateCycleId matches activeCycle.id (never during cross-cycle render)
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_paymentStatusMap'), JSON.stringify(paymentStatusMap));
     }
-  }, [paymentStatusMap, activeCycle.id]);
+  }, [paymentStatusMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_customBillNosMap'), JSON.stringify(customBillNosMap));
     }
-  }, [customBillNosMap, activeCycle.id]);
+  }, [customBillNosMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_remarksMap'), JSON.stringify(remarksMap));
     }
-  }, [remarksMap, activeCycle.id]);
+  }, [remarksMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_receivedAmountMap'), JSON.stringify(receivedAmountMap));
     }
-  }, [receivedAmountMap, activeCycle.id]);
+  }, [receivedAmountMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_paymentModeMap'), JSON.stringify(paymentModeMap));
     }
-  }, [paymentModeMap, activeCycle.id]);
+  }, [paymentModeMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_paidTillMonthMap'), JSON.stringify(paidTillMonthMap));
     }
-  }, [paidTillMonthMap, activeCycle.id]);
+  }, [paidTillMonthMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
   useEffect(() => {
-    if (typeof window !== 'undefined') {
+    if (
+      typeof window !== 'undefined' &&
+      stateCycleId === activeCycle.id &&
+      hydratedCycleRef.current === activeCycle.id &&
+      !activeCycle.isJointView
+    ) {
       localStorage.setItem(getCycleStorageKey(activeCycle.id, 'collection_timestampsMap'), JSON.stringify(timestampsMap));
     }
-  }, [timestampsMap, activeCycle.id]);
+  }, [timestampsMap, stateCycleId, activeCycle.id, activeCycle.isJointView]);
 
   // Firebase Cloud Synchronization State
   const [syncStatus, setSyncStatus] = useState<'synced' | 'syncing' | 'local_only' | 'error'>('local_only');
@@ -248,45 +337,382 @@ export const CollectionStatus: React.FC<Props> = ({
     );
   };
 
-  const isRemoteUpdateRef = useRef(false);
-  const lastSavedPayloadRef = useRef<string>('');
-  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const authoritativeServerByCycleRef = useRef<Record<string, CycleCollectionEntriesData | null>>({});
+  const docUpdatedAtByCycleRef = useRef<Record<string, Record<string, string>>>({});
+  const lastSnapshotMetaByCycleRef = useRef<Record<string, CollectionSnapshotMeta>>({});
+  const paymentStatusMapRef = useRef(paymentStatusMap);
+  paymentStatusMapRef.current = paymentStatusMap;
+  const paymentModeMapRef = useRef(paymentModeMap);
+  paymentModeMapRef.current = paymentModeMap;
+  const receivedAmountMapRef = useRef(receivedAmountMap);
+  receivedAmountMapRef.current = receivedAmountMap;
+  const remarksMapRef = useRef(remarksMap);
+  remarksMapRef.current = remarksMap;
+
+  const appendIdempotentLocalLedgerEntry = useCallback((entry: BuyerLedgerEntry | null) => {
+    if (!entry || typeof window === 'undefined') return;
+    const lsKey = `brokerage_v2_buyer_${entry.buyerId}`;
+    let state: BuyerDetailState;
+    try {
+      const raw = localStorage.getItem(lsKey);
+      state = raw
+        ? (JSON.parse(raw) as BuyerDetailState)
+        : {
+            buyerId: entry.buyerId,
+            buyerName: entry.buyerName,
+            cycles: [],
+            ledger: [],
+            payments: [],
+            bills: {},
+            timestamps: {
+              createdAt: entry.recordedAt || new Date().toISOString(),
+              updatedAt: entry.recordedAt || new Date().toISOString(),
+              lastPaymentAt: entry.credit > 0 ? entry.recordedAt : null,
+            },
+          };
+    } catch {
+      state = {
+        buyerId: entry.buyerId,
+        buyerName: entry.buyerName,
+        cycles: [],
+        ledger: [],
+        payments: [],
+        bills: {},
+        timestamps: {
+          createdAt: entry.recordedAt || new Date().toISOString(),
+          updatedAt: entry.recordedAt || new Date().toISOString(),
+          lastPaymentAt: entry.credit > 0 ? entry.recordedAt : null,
+        },
+      };
+    }
+    const existingIdx = state.ledger.findIndex(
+      (e) => e.id === entry.id || (entry.idempotencyKey && e.idempotencyKey === entry.idempotencyKey)
+    );
+    const nextLedger =
+      existingIdx >= 0
+        ? state.ledger.map((e, i) => (i === existingIdx ? entry : e))
+        : [...state.ledger, entry];
+    state.ledger = recomputeLedgerRunningBalances(nextLedger);
+    state.timestamps = {
+      createdAt: state.timestamps.createdAt || entry.recordedAt,
+      updatedAt: entry.recordedAt,
+      lastPaymentAt: entry.credit > 0 ? entry.recordedAt : state.timestamps.lastPaymentAt,
+    };
+    localStorage.setItem(lsKey, JSON.stringify(state));
+    setExternalLedgerTick((t) => t + 1);
+  }, []);
+
+  const refreshSyncBadgeForCycle = useCallback((cycleId: string) => {
+    if (activeCycleIdRef.current !== cycleId) return;
+    if (!isFirebaseConfigured()) {
+      setSyncStatus('local_only');
+      setSyncErrorMessage('');
+      return;
+    }
+    const queue = editQueueRef.current;
+    const pending = queue ? queue.getPendingForCycle(cycleId) : [];
+    const failedEdit = pending.find((e) => e.status === 'failed');
+    if (failedEdit) {
+      setSyncStatus('error');
+      setSyncErrorMessage(failedEdit.error || 'Pending edit failed to sync. Click Sync to Firebase to retry.');
+      return;
+    }
+    const lastMeta = lastSnapshotMetaByCycleRef.current[cycleId];
+    if (pending.length > 0 || lastMeta?.hasPendingWrites) {
+      setSyncStatus('syncing');
+      setSyncErrorMessage('');
+      return;
+    }
+    if (lastMeta && !lastMeta.fromCache && !lastMeta.hasPendingWrites) {
+      setSyncStatus('synced');
+      setSyncErrorMessage('');
+      return;
+    }
+    setSyncStatus('local_only');
+    setSyncErrorMessage('');
+  }, []);
+
+  const editQueueRef = useRef<ScopedCollectionEditQueue | null>(null);
+  if (!editQueueRef.current) {
+    editQueueRef.current = new ScopedCollectionEditQueue({
+      saveFieldEdit: async (edit: PendingBuyerFieldEdit) => {
+        if (!isFirebaseConfigured()) {
+          return { ok: false, error: 'Firebase not configured.' };
+        }
+        return saveCycleBuyerFieldUpdateToFirestore(edit);
+      },
+      saveLedgerEntry: async (buyerId, buyerName, entry) => {
+        appendIdempotentLocalLedgerEntry(entry);
+        if (!isFirebaseConfigured()) return false;
+        return saveBuyerLedgerEntryToFirestore(buyerId, buyerName, entry);
+      },
+      onQueueChanged: () => {
+        refreshSyncBadgeForCycle(activeCycleIdRef.current);
+      },
+      onEditSucceeded: (edit, newUpdatedAt) => {
+        if (newUpdatedAt) {
+          if (!docUpdatedAtByCycleRef.current[edit.cycleId]) {
+            docUpdatedAtByCycleRef.current[edit.cycleId] = {};
+          }
+          docUpdatedAtByCycleRef.current[edit.cycleId][edit.buyer] = newUpdatedAt;
+        }
+        refreshSyncBadgeForCycle(activeCycleIdRef.current);
+      },
+      onEditFailed: (edit, error) => {
+        if (activeCycleIdRef.current === edit.cycleId) {
+          setSyncStatus('error');
+          setSyncErrorMessage(error);
+        }
+      },
+    });
+  }
+
+  useEffect(() => {
+    const queue = editQueueRef.current;
+    const unsubSuspend = onCycleWriteSuspensionChange((suspendedCycleId, suspended) => {
+      if (!suspended) return;
+      queue?.discardCycleEdits(suspendedCycleId);
+      authoritativeServerByCycleRef.current[suspendedCycleId] = null;
+      if (activeCycleIdRef.current === suspendedCycleId) {
+        setPaymentStatusMap({});
+        setCustomBillNosMap({});
+        setRemarksMap({});
+        setReceivedAmountMap({});
+        setPaymentModeMap({});
+        setPaidTillMonthMap({});
+        setTimestampsMap({});
+      }
+    });
+    return () => {
+      unsubSuspend();
+      queue?.dispose();
+    };
+  }, []);
+
+  // Automatically invalidate stale localStorage caches whenever a cycle receives a newer
+  // server-side `collectionRecoveryVersion` (prevents older open tabs or stale caches
+  // from resurrecting recovered data).
+  useEffect(() => {
+    const targetIds = activeCycle.isJointView
+      ? activeCycle.sourceCycleIds && activeCycle.sourceCycleIds.length > 0
+        ? activeCycle.sourceCycleIds
+        : [HISTORICAL_CYCLE_ID, NEW_CYCLE_ID]
+      : [activeCycle.id];
+
+    targetIds.forEach((cid) => {
+      const meta = cycles.find((c) => c.id === cid) || (cid === activeCycle.id ? activeCycle : undefined);
+      if (meta?.collectionRecoveryVersion) {
+        const purged = reconcileCycleRecoveryVersionInLocalCache(cid, meta.collectionRecoveryVersion);
+        if (purged) {
+          editQueueRef.current?.discardCycleEdits(cid);
+          authoritativeServerByCycleRef.current[cid] = null;
+          if (!activeCycle.isJointView && activeCycleIdRef.current === cid) {
+            setPaymentStatusMap({});
+            setCustomBillNosMap({});
+            setRemarksMap({});
+            setReceivedAmountMap({});
+            setPaymentModeMap({});
+            setPaidTillMonthMap({});
+            setTimestampsMap({});
+          }
+        }
+      }
+    });
+  }, [cycles, activeCycle.id, activeCycle.isJointView, activeCycle.sourceCycleIds, activeCycle.collectionRecoveryVersion]);
 
   // Reset state to the newly selected cycle's cache and subscribe to its Firestore collection_entries
+  // NEVER merges full state maps across cycles or overrides authoritative empty server maps.
   useEffect(() => {
-    if (syncTimerRef.current) {
-      clearTimeout(syncTimerRef.current);
-      syncTimerRef.current = null;
+    const cycleId = activeCycle.id;
+
+    const readMapForCycle = <T,>(cid: string, key: string, fallback: T): T => {
+      if (typeof window === 'undefined') return fallback;
+      try {
+        const cycleMeta = cycles.find((c) => c.id === cid);
+        if (cycleMeta?.collectionRecoveryVersion) {
+          reconcileCycleRecoveryVersionInLocalCache(cid, cycleMeta.collectionRecoveryVersion);
+        }
+        const stored = localStorage.getItem(getCycleStorageKey(cid, key));
+        return stored ? (JSON.parse(stored) as T) : fallback;
+      } catch {
+        return fallback;
+      }
+    };
+
+    if (activeCycle.isJointView) {
+      const sourceIds =
+        activeCycle.sourceCycleIds && activeCycle.sourceCycleIds.length > 0
+          ? activeCycle.sourceCycleIds
+          : [HISTORICAL_CYCLE_ID, NEW_CYCLE_ID];
+
+      const mergeSourceEntries = (bySource: Record<string, CycleCollectionEntriesData>) => {
+        const mergedBills: Record<string, string> = {};
+        const mergedRemarks: Record<string, string> = {};
+        const mergedMode: Record<string, 'CHQEE' | 'CASH'> = {};
+        const mergedPaidTill: Record<string, string> = {};
+        const recvSumByNormKey = new Map<string, { buyer: string; periodKey: string; sum: number }>();
+
+        sourceIds.forEach((sid) => {
+          const src = bySource[sid];
+          if (!src) return;
+          Object.entries(src.customBillNosMap || {}).forEach(([b, v]) => {
+            if (v) mergedBills[b] = v;
+          });
+          Object.entries(src.remarksMap || {}).forEach(([b, v]) => {
+            if (v) mergedRemarks[b] = v;
+          });
+          Object.entries(src.paymentModeMap || {}).forEach(([b, v]) => {
+            if (v) mergedMode[b] = v;
+          });
+          Object.entries(src.paidTillMonthMap || {}).forEach(([b, v]) => {
+            if (!v || v === 'None') return;
+            mergedPaidTill[b] = sid === HISTORICAL_CYCLE_ID && v === 'Fully Paid' ? 'July 2026' : v;
+          });
+          const perCycleByNormKey = new Map<string, { buyer: string; periodKey: string; val: number }>();
+          Object.entries(src.receivedAmountMap || {}).forEach(([mapKey, rawVal]) => {
+            const num = parseFloat(rawVal);
+            if (!num || isNaN(num)) return;
+            const { buyer, periodKey } = parseReceivedAmountMapKey(mapKey);
+            const normKey = `${normalizePartyName(buyer)}::${periodKey}`;
+            const prevInCycle = perCycleByNormKey.get(normKey);
+            if (!prevInCycle || num > prevInCycle.val) {
+              perCycleByNormKey.set(normKey, { buyer, periodKey, val: num });
+            }
+          });
+          perCycleByNormKey.forEach(({ buyer, periodKey, val }, normKey) => {
+            const existing = recvSumByNormKey.get(normKey);
+            if (existing) {
+              existing.sum += val;
+            } else {
+              recvSumByNormKey.set(normKey, { buyer, periodKey, sum: val });
+            }
+          });
+        });
+
+        const mergedRecv: Record<string, string> = {};
+        recvSumByNormKey.forEach(({ buyer, periodKey, sum }) => {
+          mergedRecv[makeReceivedAmountMapKey(buyer, periodKey)] = String(Math.round(sum * 100) / 100);
+        });
+
+        return {
+          paymentStatusMap: {} as Record<string, 'Received' | 'Not Received'>,
+          customBillNosMap: mergedBills,
+          remarksMap: mergedRemarks,
+          receivedAmountMap: mergedRecv,
+          paymentModeMap: mergedMode,
+          paidTillMonthMap: mergedPaidTill,
+        };
+      };
+
+      const initialBySource: Record<string, CycleCollectionEntriesData> = {};
+      sourceIds.forEach((sid) => {
+        initialBySource[sid] = {
+          paymentStatusMap: readMapForCycle(sid, 'collection_paymentStatusMap', {}),
+          customBillNosMap: readMapForCycle(sid, 'collection_customBillNosMap', {}),
+          remarksMap: readMapForCycle(sid, 'collection_remarksMap', {}),
+          receivedAmountMap: readMapForCycle(sid, 'collection_receivedAmountMap', {}),
+          paymentModeMap: readMapForCycle(sid, 'collection_paymentModeMap', {}),
+          paidTillMonthMap: readMapForCycle(sid, 'collection_paidTillMonthMap', {}),
+        };
+      });
+
+      const initialMerged = mergeSourceEntries(initialBySource);
+      setSourceEntriesByCycle(initialBySource);
+      setPaymentStatusMap(initialMerged.paymentStatusMap);
+      setCustomBillNosMap(initialMerged.customBillNosMap);
+      setRemarksMap(initialMerged.remarksMap);
+      setReceivedAmountMap(initialMerged.receivedAmountMap);
+      setPaymentModeMap(initialMerged.paymentModeMap);
+      setPaidTillMonthMap(initialMerged.paidTillMonthMap);
+      setTimestampsMap({});
+      setExpandedBuyer(null);
+      setSelectedMonths(['all']);
+      hydratedCycleRef.current = cycleId;
+      setStateCycleId(cycleId);
+
+      if (!isFirebaseConfigured()) {
+        setSyncStatus('local_only');
+        return;
+      }
+
+      setSyncStatus('syncing');
+      const liveBySource: Record<string, CycleCollectionEntriesData> = { ...initialBySource };
+      const metaBySource: Record<string, CollectionSnapshotMeta> = {};
+      const unsubs = sourceIds.map((sid) =>
+        subscribeToCycleCollectionEntries(
+          sid,
+          (remoteData, meta) => {
+            if (activeCycleIdRef.current !== cycleId) return;
+            const snapMeta: CollectionSnapshotMeta = meta || { fromCache: false, hasPendingWrites: false };
+            metaBySource[sid] = snapMeta;
+
+            const rec = reconcileCollectionSnapshot({
+              cycleId: sid,
+              authoritativeServerData: authoritativeServerByCycleRef.current[sid] ?? null,
+              incomingSnapshotData: remoteData,
+              meta: snapMeta,
+              pendingEdits: editQueueRef.current?.getPendingForCycle(sid) || [],
+            });
+            if (rec.ignoredStaleCache) return;
+
+            authoritativeServerByCycleRef.current[sid] = rec.nextAuthoritativeServerData;
+            if (!snapMeta.fromCache) {
+              writeCycleCollectionToLocalCache(sid, rec.displayedData);
+            }
+            liveBySource[sid] = rec.displayedData;
+            setSourceEntriesByCycle({ ...liveBySource });
+
+            const merged = mergeSourceEntries(liveBySource);
+            setPaymentStatusMap(merged.paymentStatusMap);
+            setCustomBillNosMap(merged.customBillNosMap);
+            setRemarksMap(merged.remarksMap);
+            setReceivedAmountMap(merged.receivedAmountMap);
+            setPaymentModeMap(merged.paymentModeMap);
+            setPaidTillMonthMap(merged.paidTillMonthMap);
+
+            const allConfirmed = sourceIds.every((id) => {
+              const m = metaBySource[id];
+              return m && !m.fromCache && !m.hasPendingWrites;
+            });
+            setSyncStatus(allConfirmed ? 'synced' : 'syncing');
+            setSyncErrorMessage('');
+          },
+          (err) => {
+            if (activeCycleIdRef.current !== cycleId) return;
+            console.warn('Firebase sync error:', err?.message || err);
+            setSyncStatus('error');
+            setSyncErrorMessage(err?.message || 'Firestore Database not created or rules missing');
+          }
+        )
+      );
+
+      return () => {
+        unsubs.forEach((u) => u());
+      };
     }
 
-    const cycleId = activeCycle.id;
-    const initialStatus = readCycleMap<Record<string, 'Received' | 'Not Received'>>('collection_paymentStatusMap', {});
-    const initialBills = readCycleMap<Record<string, string>>('collection_customBillNosMap', {});
-    const initialRemarks = readCycleMap<Record<string, string>>('collection_remarksMap', {});
-    const initialRecv = readCycleMap<Record<string, string>>('collection_receivedAmountMap', {});
-    const initialMode = readCycleMap<Record<string, 'CHQEE' | 'CASH'>>('collection_paymentModeMap', {});
-    const initialPaidTill = readCycleMap<Record<string, string>>('collection_paidTillMonthMap', {});
+    const cyclePending = editQueueRef.current?.getPendingForCycle(cycleId) || [];
+    const cachedBase: CycleCollectionEntriesData = {
+      paymentStatusMap: readCycleMap('collection_paymentStatusMap', {}),
+      customBillNosMap: readCycleMap('collection_customBillNosMap', {}),
+      remarksMap: readCycleMap('collection_remarksMap', {}),
+      receivedAmountMap: readCycleMap('collection_receivedAmountMap', {}),
+      paymentModeMap: readCycleMap('collection_paymentModeMap', {}),
+      paidTillMonthMap: readCycleMap('collection_paidTillMonthMap', {}),
+    };
+    const initialDisplayed = applyPendingEditsOverlay(cachedBase, cyclePending, cycleId);
 
-    isRemoteUpdateRef.current = true;
-    setExpandedBuyer(null);
-    setPaymentStatusMap(initialStatus);
-    setCustomBillNosMap(initialBills);
-    setRemarksMap(initialRemarks);
-    setReceivedAmountMap(initialRecv);
-    setPaymentModeMap(initialMode);
-    setPaidTillMonthMap(initialPaidTill);
+    setPaymentStatusMap(initialDisplayed.paymentStatusMap);
+    setCustomBillNosMap(initialDisplayed.customBillNosMap);
+    setRemarksMap(initialDisplayed.remarksMap);
+    setReceivedAmountMap(initialDisplayed.receivedAmountMap);
+    setPaymentModeMap(initialDisplayed.paymentModeMap);
+    setPaidTillMonthMap(initialDisplayed.paidTillMonthMap);
     setTimestampsMap(readCycleMap('collection_timestampsMap', {}));
     setExpandedBuyer(null);
     setSelectedMonths(readCycleMap<string[]>('collection_selectedMonths', ['all']));
-    lastSavedPayloadRef.current = JSON.stringify({
-      cycleId,
-      paymentStatusMap: initialStatus,
-      customBillNosMap: initialBills,
-      remarksMap: initialRemarks,
-      receivedAmountMap: initialRecv,
-      paymentModeMap: initialMode,
-      paidTillMonthMap: initialPaidTill,
-    });
+    hydratedCycleRef.current = cycleId;
+    setStateCycleId(cycleId);
 
     if (!isFirebaseConfigured()) {
       setSyncStatus('local_only');
@@ -296,37 +722,47 @@ export const CollectionStatus: React.FC<Props> = ({
     setSyncStatus('syncing');
     const unsubscribe = subscribeToCycleCollectionEntries(
       cycleId,
-      (remoteData) => {
-        // Guard against stale snapshot arriving after user switched cycles
+      (remoteData, meta) => {
         if (activeCycleIdRef.current !== cycleId) return;
+        const snapMeta: CollectionSnapshotMeta = meta || { fromCache: false, hasPendingWrites: false };
+        lastSnapshotMetaByCycleRef.current[cycleId] = snapMeta;
+        if (snapMeta.docUpdatedAtByBuyer) {
+          docUpdatedAtByCycleRef.current[cycleId] = {
+            ...(docUpdatedAtByCycleRef.current[cycleId] || {}),
+            ...snapMeta.docUpdatedAtByBuyer,
+          };
+        }
 
-        isRemoteUpdateRef.current = true;
-        setPaymentStatusMap(prev => {
-          const merged = { ...prev, ...remoteData.paymentStatusMap };
-          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+        const rec = reconcileCollectionSnapshot({
+          cycleId,
+          authoritativeServerData: authoritativeServerByCycleRef.current[cycleId] ?? null,
+          incomingSnapshotData: remoteData,
+          meta: snapMeta,
+          pendingEdits: editQueueRef.current?.getPendingForCycle(cycleId) || [],
         });
-        setCustomBillNosMap(prev => {
-          const merged = { ...prev, ...remoteData.customBillNosMap };
-          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-        });
-        setRemarksMap(prev => {
-          const merged = { ...prev, ...remoteData.remarksMap };
-          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-        });
-        setReceivedAmountMap(prev => {
-          const merged = { ...prev, ...remoteData.receivedAmountMap };
-          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-        });
-        setPaymentModeMap(prev => {
-          const merged = { ...prev, ...remoteData.paymentModeMap };
-          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-        });
-        setPaidTillMonthMap(prev => {
-          const merged = { ...prev, ...remoteData.paidTillMonthMap };
-          return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-        });
-        setSyncStatus('synced');
-        setSyncErrorMessage('');
+
+        if (rec.ignoredStaleCache) {
+          refreshSyncBadgeForCycle(cycleId);
+          return;
+        }
+
+        authoritativeServerByCycleRef.current[cycleId] = rec.nextAuthoritativeServerData;
+        setPaymentStatusMap(rec.displayedData.paymentStatusMap);
+        setCustomBillNosMap(rec.displayedData.customBillNosMap);
+        setRemarksMap(rec.displayedData.remarksMap);
+        setReceivedAmountMap(rec.displayedData.receivedAmountMap);
+        setPaymentModeMap(rec.displayedData.paymentModeMap);
+        setPaidTillMonthMap(rec.displayedData.paidTillMonthMap);
+
+        // Once confirmed server state arrives, update localStorage cleanly so deleted/recovered keys vanish
+        if (!snapMeta.fromCache && !snapMeta.hasPendingWrites) {
+          writeCycleCollectionToLocalCache(cycleId, rec.displayedData);
+        }
+
+        setSyncStatus(rec.syncStatus);
+        if (rec.syncStatus !== 'error') {
+          setSyncErrorMessage('');
+        }
       },
       (err) => {
         if (activeCycleIdRef.current !== cycleId) return;
@@ -338,93 +774,33 @@ export const CollectionStatus: React.FC<Props> = ({
 
     return () => {
       unsubscribe();
-      if (syncTimerRef.current) {
-        clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
-      }
     };
-  }, [activeCycle.id]);
-
-  // ⚡ AUTOMATIC REAL-TIME CLOUD AUTO-SYNC (Debounced Background Save, Cycle-Locked)
-  const isInitialSyncMount = useRef(true);
-
-  useEffect(() => {
-    if (isInitialSyncMount.current) {
-      isInitialSyncMount.current = false;
-      return;
-    }
-
-    if (isRemoteUpdateRef.current) {
-      isRemoteUpdateRef.current = false;
-      return;
-    }
-
-    if (!isFirebaseConfigured()) return;
-
-    const targetCycleId = activeCycle.id;
-    const payload = {
-      paymentStatusMap,
-      customBillNosMap,
-      remarksMap,
-      receivedAmountMap,
-      paymentModeMap,
-      paidTillMonthMap,
-    };
-    const currentPayloadStr = JSON.stringify({ cycleId: targetCycleId, ...payload });
-
-    if (lastSavedPayloadRef.current === currentPayloadStr) {
-      return;
-    }
-
-    if (syncTimerRef.current) {
-      clearTimeout(syncTimerRef.current);
-    }
-
-    syncTimerRef.current = setTimeout(async () => {
-      // Never write stale state if cycle changed while debounce was pending
-      if (activeCycleIdRef.current !== targetCycleId) return;
-      lastSavedPayloadRef.current = currentPayloadStr;
-      const success = await saveCycleCollectionEntriesToFirestore(targetCycleId, payload);
-      if (activeCycleIdRef.current !== targetCycleId) return;
-      if (success) {
-        setSyncStatus('synced');
-        setSyncErrorMessage('');
-      } else {
-        setSyncStatus('error');
-        setSyncErrorMessage('Failed to sync changes to Firestore. Local cache preserved.');
-      }
-    }, 600);
-
-    return () => {
-      if (syncTimerRef.current) {
-        clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = null;
-      }
-    };
-  }, [activeCycle.id, paymentStatusMap, customBillNosMap, remarksMap, receivedAmountMap, paymentModeMap, paidTillMonthMap]);
+  }, [activeCycle.id, activeCycle.isJointView]);
 
   const handleSyncAllToFirestore = async () => {
+    if (activeCycle.isJointView) return;
     if (!isFirebaseConfigured()) {
       alert('Firebase credentials not set in .env.local. Add NEXT_PUBLIC_FIREBASE_* variables to enable Cloud Firestore sync.');
       return;
     }
     const targetCycleId = activeCycle.id;
+    const queue = editQueueRef.current;
+    if (!queue) return;
+
+    const pendingCount = queue.getPendingForCycle(targetCycleId).length;
+    if (pendingCount === 0) {
+      refreshSyncBadgeForCycle(targetCycleId);
+      return;
+    }
+
     setSyncStatus('syncing');
-    const success = await saveCycleCollectionEntriesToFirestore(targetCycleId, {
-      paymentStatusMap,
-      customBillNosMap,
-      remarksMap,
-      receivedAmountMap,
-      paymentModeMap,
-      paidTillMonthMap,
-    });
+    const result = await queue.retryCycleEdits(targetCycleId);
     if (activeCycleIdRef.current !== targetCycleId) return;
-    if (success) {
-      setSyncStatus('synced');
-      setSyncErrorMessage('');
-    } else {
+    if (result.failed > 0) {
       setSyncStatus('error');
-      setSyncErrorMessage('Manual sync failed. Local cache preserved.');
+      setSyncErrorMessage(`${result.failed} pending field edit(s) failed to sync. Click Sync to retry.`);
+    } else {
+      refreshSyncBadgeForCycle(targetCycleId);
     }
   };
 
@@ -452,33 +828,45 @@ export const CollectionStatus: React.FC<Props> = ({
   useEffect(() => { if (typeof window !== 'undefined') localStorage.setItem('collection_pdfIncludeRemarksCol', String(pdfIncludeRemarksCol)); }, [pdfIncludeRemarksCol]);
   useEffect(() => { if (typeof window !== 'undefined') localStorage.setItem('collection_pdfIncludeQRCode', String(pdfIncludeQRCode)); }, [pdfIncludeQRCode]);
 
-  // ⚡ PERFORMANCE OPTIMIZATION 1: Pre-calculate & memoize parsed metadata for all raw rows once
+  // ⚡ PERFORMANCE OPTIMIZATION 1: Pre-calculate & memoize parsed metadata for all raw rows once, scoped to activeCycle date bounds
   const parsedRows = useMemo(() => {
-    return data.map(row => {
-      const buyerRaw = (row['BUYER NAME'] || row['BUYER'] || row.buyer || '').toString();
-      const buyerClean = buyerRaw.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
-      const placeClean = (row['SHOP LOC'] || row['SHOP LOCATION'] || row['PLACE'] || row['LOCATION'] || row['CITY'] || row['ROAD'] || '').toString().trim() || '-';
-      const billNo = (row['BILL NO'] || row['BILL'] || row.billNo || '').toString().trim();
-      const qty = typeof row.quantity === 'number' ? row.quantity : findQuantityField(row);
-      const amt = typeof row.amount === 'number' ? row.amount : findAmountField(row);
-      const miller = (row['MILLER NAME'] || row.miller || '').toString();
-      const isNidhiAgro = miller.toLowerCase().includes('nidhi agro');
-      const monthStr = getRowMonthYear(row);
+    const bounds = getCycleDateBounds(activeCycle);
+    return data
+      .filter(row => {
+        const rawDate = row['DATE'] || row['Date'] || row.date;
+        const parsedDate = parseTransactionDate(rawDate);
+        if (!parsedDate) return true;
+        return isDateInRange(parsedDate, bounds.from, bounds.to);
+      })
+      .map(row => {
+        const buyerRaw = (row['BUYER NAME'] || row['BUYER'] || row.buyer || '').toString();
+        const rawClean = buyerRaw.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+        const buyerClean =
+          activeCycle.id === HISTORICAL_CYCLE_ID
+            ? rawClean
+            : resolveBuyerAliasDisplayName(rawClean, buyerAliasRegistry).canonicalName || rawClean;
+        const placeClean = (row['SHOP LOC'] || row['SHOP LOCATION'] || row['PLACE'] || row['LOCATION'] || row['CITY'] || row['ROAD'] || '').toString().trim() || '-';
+        const billNo = (row['BILL NO'] || row['BILL'] || row.billNo || '').toString().trim();
+        const qty = typeof row.quantity === 'number' ? row.quantity : findQuantityField(row);
+        const amt = typeof row.amount === 'number' ? row.amount : findAmountField(row);
+        const miller = (row['MILLER NAME'] || row.miller || '').toString();
+        const isNidhiAgro = miller.toLowerCase().includes('nidhi agro');
+        const monthStr = getRowMonthYear(row);
 
-      return {
-        row,
-        buyerClean,
-        placeClean,
-        billNo,
-        qty,
-        amt,
-        miller,
-        isNidhiAgro,
-        monthStr,
-        rawCommission: row.commission,
-      };
-    });
-  }, [data]);
+        return {
+          row,
+          buyerClean,
+          placeClean,
+          billNo,
+          qty,
+          amt,
+          miller,
+          isNidhiAgro,
+          monthStr,
+          rawCommission: row.commission,
+        };
+      });
+  }, [data, activeCycle]);
 
   // Extract all unique months from dataset sorted chronologically
   const availableMonthsList = useMemo(() => {
@@ -503,7 +891,85 @@ export const CollectionStatus: React.FC<Props> = ({
   );
 
   // Aggregate buyer rows based on selected tick-box Months filter
+  const jointViewComputation = useMemo(() => {
+    if (!activeCycle.isJointView) return null;
+    const sourceIds =
+      activeCycle.sourceCycleIds && activeCycle.sourceCycleIds.length > 0
+        ? activeCycle.sourceCycleIds
+        : [HISTORICAL_CYCLE_ID, NEW_CYCLE_ID];
+
+    const sources = sourceIds.map((sid) => {
+      const cycleObj =
+        cycles.find((c) => c.id === sid) ||
+        ({
+          id: sid,
+          name: sid === HISTORICAL_CYCLE_ID ? 'April – July 2026' : 'August – November 2026',
+          startMonth: sid === HISTORICAL_CYCLE_ID ? 4 : 8,
+          startYear: 2026,
+          endMonth: sid === HISTORICAL_CYCLE_ID ? 7 : 11,
+          endYear: 2026,
+          periodLabel: sid === HISTORICAL_CYCLE_ID ? 'April 2026 to July 2026' : 'August 2026 to November 2026',
+          shortLabel: sid === HISTORICAL_CYCLE_ID ? '2026-Apr-Jul' : '2026-Aug-Nov',
+          createdAt: '',
+          isHistorical: sid === HISTORICAL_CYCLE_ID,
+        } as BillingCycle);
+
+      const bounds = getCycleDateBounds(cycleObj);
+      const cycleTx = data.filter((row) => {
+        const tag = row.__sourceCycleId || row.cycleId;
+        if (tag) return tag === sid;
+        const rawDate = row['DATE'] || row['Date'] || row.date;
+        const d = parseTransactionDate(rawDate);
+        return d ? isDateInRange(d, bounds.from, bounds.to) : sid === HISTORICAL_CYCLE_ID;
+      });
+
+      let calcSettings = {
+        commissionType: cycleObj.settings?.commissionType || commissionType,
+        commissionRate: cycleObj.settings?.commissionRate ?? commissionRate,
+        fixedRate: cycleObj.settings?.fixedRate ?? fixedRate,
+      };
+      if (typeof window !== 'undefined') {
+        try {
+          const rawSettings = localStorage.getItem(getCycleStorageKey(sid, 'settings'));
+          if (rawSettings) {
+            const parsed = JSON.parse(rawSettings);
+            calcSettings = {
+              commissionType: parsed.commissionType || calcSettings.commissionType,
+              commissionRate: typeof parsed.commissionRate === 'number' ? parsed.commissionRate : calcSettings.commissionRate,
+              fixedRate: typeof parsed.fixedRate === 'number' ? parsed.fixedRate : calcSettings.fixedRate,
+            };
+          }
+        } catch { }
+      }
+
+      return {
+        cycle: cycleObj,
+        transactions: cycleTx,
+        collectionEntries: sourceEntriesByCycle[sid] || {
+          paymentStatusMap: {},
+          customBillNosMap: {},
+          remarksMap: {},
+          receivedAmountMap: {},
+          paymentModeMap: {},
+          paidTillMonthMap: {},
+        },
+        settings: calcSettings,
+      };
+    });
+
+    return computeJointViewBuyerAggregations({
+      sources,
+      selectedMonths,
+      isAllMonths,
+      buyerAliasRegistry,
+    });
+  }, [activeCycle.isJointView, activeCycle.sourceCycleIds, cycles, data, sourceEntriesByCycle, commissionType, commissionRate, fixedRate, selectedMonths, isAllMonths, buyerAliasRegistry]);
+
   const aggregatedBuyers = useMemo(() => {
+    if (jointViewComputation) {
+      return jointViewComputation.buyers;
+    }
+
     const grouped: Record<string, {
       buyer: string;
       place: string;
@@ -529,8 +995,11 @@ export const CollectionStatus: React.FC<Props> = ({
         comm = item.qty * fixedRate;
       }
 
-      if (!grouped[item.buyerClean]) {
-        grouped[item.buyerClean] = {
+      const buyerKey = normalizePartyName(item.buyerClean);
+      if (!buyerKey) return;
+
+      if (!grouped[buyerKey]) {
+        grouped[buyerKey] = {
           buyer: item.buyerClean,
           place: item.placeClean,
           totalQty: 0,
@@ -539,13 +1008,13 @@ export const CollectionStatus: React.FC<Props> = ({
         };
       }
 
-      grouped[item.buyerClean].totalQty += item.qty;
-      grouped[item.buyerClean].baseComm += comm;
-      if (item.placeClean && item.placeClean !== '-' && grouped[item.buyerClean].place === '-') {
-        grouped[item.buyerClean].place = item.placeClean;
+      grouped[buyerKey].totalQty += item.qty;
+      grouped[buyerKey].baseComm += comm;
+      if (item.placeClean && item.placeClean !== '-' && grouped[buyerKey].place === '-') {
+        grouped[buyerKey].place = item.placeClean;
       }
       if (item.billNo) {
-        grouped[item.buyerClean].autoBillNosSet.add(item.billNo);
+        grouped[buyerKey].autoBillNosSet.add(item.billNo);
       }
     });
 
@@ -555,7 +1024,7 @@ export const CollectionStatus: React.FC<Props> = ({
         ? `month::${selectedMonths[0]}`
         : `months::${[...selectedMonths].sort().join('|')}`;
 
-    // Build normalized buyer lookup indices so case/whitespace differences match cleanly
+    // Build normalized buyer lookup indices so case/whitespace/punctuation differences match cleanly
     const buildNormMap = <T,>(src: Record<string, T>) => {
       const m = new Map<string, T>();
       Object.entries(src).forEach(([k, v]) => {
@@ -564,16 +1033,48 @@ export const CollectionStatus: React.FC<Props> = ({
       });
       return m;
     };
+    const buildCanonMap = <T,>(src: Record<string, T>) => {
+      const m = new Map<string, T>();
+      Object.entries(src).forEach(([k, v]) => {
+        const ck = canonicalBuyerLookupKey(k);
+        if (ck && !m.has(ck)) m.set(ck, v);
+      });
+      return m;
+    };
     const normPaymentMode = buildNormMap(paymentModeMap);
+    const canonPaymentMode = buildCanonMap(paymentModeMap);
     const normCustomBills = buildNormMap(customBillNosMap);
     const normRemarks = buildNormMap(remarksMap);
     const normPaymentStatus = buildNormMap(paymentStatusMap);
     const normPaidTill = buildNormMap(paidTillMonthMap);
+    const canonPaidTill = buildCanonMap(paidTillMonthMap);
+
     const normRecvByPeriod = new Map<string, string>();
+    const canonRecvByPeriod = new Map<string, string>();
+    const normMonthSumByBuyer = new Map<string, number>();
+    const canonMonthSumByBuyer = new Map<string, number>();
+
+    const preferNonZeroRecv = (map: Map<string, string>, key: string, val: string) => {
+      const existing = map.get(key);
+      if (existing === undefined || ((parseFloat(existing) || 0) === 0 && (parseFloat(val) || 0) > 0)) {
+        map.set(key, val);
+      }
+    };
+
     Object.entries(receivedAmountMap).forEach(([mapKey, val]) => {
       const { buyer: kb, periodKey: kp } = parseReceivedAmountMapKey(mapKey);
-      const nk = `${normalizePartyName(kb)}::${kp}`;
-      if (!normRecvByPeriod.has(nk)) normRecvByPeriod.set(nk, val);
+      const nb = normalizePartyName(kb);
+      const cb = canonicalBuyerLookupKey(kb);
+      if (nb) preferNonZeroRecv(normRecvByPeriod, `${nb}::${kp}`, val);
+      if (cb) preferNonZeroRecv(canonRecvByPeriod, `${cb}::${kp}`, val);
+
+      if (kp.startsWith('month::')) {
+        const num = parseFloat(val);
+        if (!isNaN(num) && num > 0) {
+          if (nb) normMonthSumByBuyer.set(nb, (normMonthSumByBuyer.get(nb) || 0) + num);
+          if (cb) canonMonthSumByBuyer.set(cb, (canonMonthSumByBuyer.get(cb) || 0) + num);
+        }
+      }
     });
 
     return Object.values(grouped)
@@ -581,6 +1082,7 @@ export const CollectionStatus: React.FC<Props> = ({
       .map((item, idx) => {
         const slNo = (idx + 1).toString();
         const normBuyer = normalizePartyName(item.buyer);
+        const canonBuyer = canonicalBuyerLookupKey(item.buyer);
         const autoBills = Array.from(item.autoBillNosSet).sort((x, y) => {
           const nx = parseInt(x, 10);
           const ny = parseInt(y, 10);
@@ -589,18 +1091,29 @@ export const CollectionStatus: React.FC<Props> = ({
         }).join(', ');
 
         const defaultBillNo = slNo;
-        const paymentMode = paymentModeMap[item.buyer] || normPaymentMode.get(normBuyer) || 'CASH';
+        const paymentMode =
+          paymentModeMap[item.buyer] ||
+          normPaymentMode.get(normBuyer) ||
+          canonPaymentMode.get(canonBuyer) ||
+          'CASH';
         const isGst = paymentMode === 'CHQEE';
         const gstAmt = isGst ? item.baseComm * 0.18 : 0;
         const totalPayable = item.baseComm + gstAmt;
 
         const recvKey = makeReceivedAmountMapKey(item.buyer, activePeriodKey);
         const legacyAllKey = isAllMonths ? makeReceivedAmountMapKey(item.buyer, '__all__') : '';
-        const rawRecvStr =
+        let rawRecvStr =
           receivedAmountMap[recvKey] ??
           normRecvByPeriod.get(`${normBuyer}::${activePeriodKey}`) ??
+          canonRecvByPeriod.get(`${canonBuyer}::${activePeriodKey}`) ??
           (legacyAllKey ? receivedAmountMap[legacyAllKey] : undefined) ??
           '';
+        if (isAllMonths && (!rawRecvStr || (parseFloat(rawRecvStr) || 0) === 0)) {
+          const monthSum = normMonthSumByBuyer.get(normBuyer) ?? canonMonthSumByBuyer.get(canonBuyer);
+          if (monthSum && monthSum > 0) {
+            rawRecvStr = String(Math.round(monthSum * 100) / 100);
+          }
+        }
         const receivedAmt = parseFloat(rawRecvStr) || 0;
         const balanceDue = Math.max(0, totalPayable - receivedAmt);
 
@@ -625,6 +1138,7 @@ export const CollectionStatus: React.FC<Props> = ({
         const paidTillMonth =
           paidTillMonthMap[item.buyer] ||
           normPaidTill.get(normBuyer) ||
+          canonPaidTill.get(canonBuyer) ||
           (tallyStatus === 'Tallied' ? 'Fully Paid' : 'None');
 
         return {
@@ -645,9 +1159,10 @@ export const CollectionStatus: React.FC<Props> = ({
           billNos: customBills,
           paymentStatus: status,
           remarks,
+          periodBreakdown: undefined as BuyerPeriodBreakdownRow[] | undefined,
         };
       });
-  }, [parsedRows, commissionType, commissionRate, fixedRate, isAllMonths, selectedMonthsSet, selectedMonths, paymentStatusMap, customBillNosMap, remarksMap, receivedAmountMap, paymentModeMap, paidTillMonthMap]);
+  }, [jointViewComputation, parsedRows, commissionType, commissionRate, fixedRate, isAllMonths, selectedMonthsSet, selectedMonths, paymentStatusMap, customBillNosMap, remarksMap, receivedAmountMap, paymentModeMap, paidTillMonthMap]);
 
   // Unique list of places
   const allPlacesList = useMemo(() => {
@@ -689,15 +1204,22 @@ export const CollectionStatus: React.FC<Props> = ({
       if (!isAllPlaces && !selectedPlacesSet.has(b.place.toLowerCase())) return false;
 
       if (query) {
-        const matchName = b.buyer.toLowerCase().includes(query);
-        const matchPlace = b.place.toLowerCase().includes(query);
-        const matchBills = b.billNos.toLowerCase().includes(query);
-        if (!matchName && !matchPlace && !matchBills) return false;
+        const permanentId = encodeFirestoreDocId(normalizePartyName(b.buyer));
+        const aliases = buyerAliasRegistry?.canonicalById?.[permanentId]?.aliases || [];
+        const matched = matchesCollectionSearchQuery({
+          query: deferredBuyerSearch,
+          buyerName: b.buyer,
+          place: b.place,
+          billNos: b.billNos,
+          autoBillNos: b.autoBillNos,
+          aliases,
+        });
+        if (!matched) return false;
       }
 
       return true;
     });
-  }, [aggregatedBuyers, filterPaymentStatus, unpaidPaidTillFilter, gstViewFilter, isAllPlaces, selectedPlacesSet, deferredBuyerSearch]);
+  }, [aggregatedBuyers, filterPaymentStatus, unpaidPaidTillFilter, gstViewFilter, isAllPlaces, selectedPlacesSet, deferredBuyerSearch, buyerAliasRegistry]);
 
   // Summary Totals
   const summaryTotals = useMemo(() => {
@@ -771,115 +1293,69 @@ export const CollectionStatus: React.FC<Props> = ({
     return result;
   }, []);
 
-  const appendDiffLedgerEntry = useCallback(
-    (buyer: string, prevAmt: number, nextAmt: number, mode: 'CASH' | 'CHQEE', remarks: string) => {
-      const diff = Math.round((nextAmt - prevAmt) * 100) / 100;
-      if (diff === 0) return;
-
-      const buyerId = getPermanentBuyerId(buyer);
-      const nowIso = new Date().toISOString();
-      const today = nowIso.slice(0, 10);
-      const isPositive = diff > 0;
-      const entryId = `led_edit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-
-      const entry: BuyerLedgerEntry = {
-        id: entryId,
-        buyerId,
-        buyerName: buyer,
-        billingCycleId: activeCycle.id,
-        entryDate: today,
-        recordedAt: nowIso,
-        entryType: isPositive ? 'payment_received' : 'correction_reversal',
-        particulars: isPositive
-          ? `Received Amt Edit (+₹${diff.toFixed(2)})`
-          : `Received Amt Correction (-₹${Math.abs(diff).toFixed(2)})`,
-        debit: isPositive ? 0 : Math.abs(diff),
-        credit: isPositive ? diff : 0,
-        paymentMode: mode,
-        runningBalance: 0,
-        remarks: remarks || `Updated cumulative received from ₹${prevAmt.toFixed(2)} to ₹${nextAmt.toFixed(2)}`,
-        idempotencyKey: entryId,
-      };
-
-      if (typeof window !== 'undefined') {
-        const lsKey = `brokerage_v2_buyer_${buyerId}`;
-        let state: BuyerDetailState;
-        try {
-          const raw = localStorage.getItem(lsKey);
-          state = raw
-            ? (JSON.parse(raw) as BuyerDetailState)
-            : {
-              buyerId,
-              buyerName: buyer,
-              cycles: [],
-              ledger: [],
-              payments: [],
-              bills: {},
-              timestamps: { createdAt: nowIso, updatedAt: nowIso, lastPaymentAt: isPositive ? nowIso : null },
-            };
-        } catch {
-          state = {
-            buyerId,
-            buyerName: buyer,
-            cycles: [],
-            ledger: [],
-            payments: [],
-            bills: {},
-            timestamps: { createdAt: nowIso, updatedAt: nowIso, lastPaymentAt: isPositive ? nowIso : null },
-          };
-        }
-        state.ledger = recomputeLedgerRunningBalances([...state.ledger, entry]);
-        state.timestamps = {
-          createdAt: state.timestamps.createdAt || nowIso,
-          updatedAt: nowIso,
-          lastPaymentAt: isPositive ? nowIso : state.timestamps.lastPaymentAt,
-        };
-        localStorage.setItem(lsKey, JSON.stringify(state));
-        setExternalLedgerTick((t) => t + 1);
-      }
-
-      if (isFirebaseConfigured()) {
-        saveBuyerLedgerEntryToFirestore(buyerId, buyer, entry);
-      }
-    },
-    [activeCycle.id]
-  );
-
-  // ⚡ PERFORMANCE OPTIMIZATION 4: useCallback for handlers to stabilize table inputs
+  // ⚡ Explicit, Cycle-Locked Field Edits (Zero whole-map saves, zero side-effects in state updaters)
   const togglePaymentMode = useCallback((buyer: string, currentMode?: string) => {
+    if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
+    const activeMode = paymentModeMapRef.current[buyer] || currentMode || 'CASH';
+    const nextMode: 'CHQEE' | 'CASH' = activeMode === 'CHQEE' ? 'CASH' : 'CHQEE';
     const ts = recordBuyerEditTimestamp(buyer, false);
-    setPaymentModeMap(prev => {
-      const activeMode = prev[buyer] || currentMode || 'CASH';
-      const nextMode = activeMode === 'CHQEE' ? 'CASH' : 'CHQEE';
-      saveCycleBuyerEntryToFirestore(cycleId, buyer, { paymentMode: nextMode, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
-      return { ...prev, [buyer]: nextMode };
-    });
-  }, [activeCycle.id, recordBuyerEditTimestamp]);
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
+
+    setPaymentModeMap(prev => ({ ...prev, [buyer]: nextMode }));
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'paymentMode',
+        value: nextMode,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+      },
+      { immediate: true }
+    );
+  }, [activeCycle.id, activeCycle.isJointView, recordBuyerEditTimestamp]);
 
   const handleReceivedAmtChange = useCallback((buyer: string, val: string) => {
+    if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
-    const recvKey = makeReceivedAmountMapKey(buyer, activePeriodKey);
-    const prevAmt = parseFloat(receivedAmountMap[recvKey] || '0') || 0;
+    const periodKey = activePeriodKey;
+    const recvKey = makeReceivedAmountMapKey(buyer, periodKey);
+    const prevAmt = parseFloat(receivedAmountMapRef.current[recvKey] || '0') || 0;
     const nextAmt = parseFloat(val || '0') || 0;
+    const mode = paymentModeMapRef.current[buyer] || 'CASH';
+    const remarks = remarksMapRef.current[buyer] || '';
     const ts = recordBuyerEditTimestamp(buyer, true);
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
+
     setReceivedAmountMap(prev => ({ ...prev, [recvKey]: val }));
-    appendDiffLedgerEntry(buyer, prevAmt, nextAmt, paymentModeMap[buyer] || 'CASH', remarksMap[buyer] || '');
-    saveCycleBuyerEntryToFirestore(cycleId, buyer, {
-      receivedAmount: { periodKey: activePeriodKey, val },
-      createdAt: ts.createdAt,
-      updatedAt: ts.updatedAt,
-      lastPaymentAt: ts.lastPaymentAt || undefined,
-    });
-  }, [activeCycle.id, activePeriodKey, receivedAmountMap, paymentModeMap, remarksMap, recordBuyerEditTimestamp, appendDiffLedgerEntry]);
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'receivedAmount',
+        periodKey,
+        value: val,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+        lastPaymentAt: ts.lastPaymentAt,
+        ledgerDelta: { prevAmt, nextAmt, paymentMode: mode, remarks },
+      },
+      { debounceMs: 450 }
+    );
+  }, [activeCycle.id, activeCycle.isJointView, activePeriodKey, recordBuyerEditTimestamp]);
 
   const handlePaidTillMonthChange = useCallback((buyer: string, val: string) => {
+    if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
+    const periodKey = activePeriodKey;
     const ts = recordBuyerEditTimestamp(buyer, true);
-    setPaidTillMonthMap(prev => ({ ...prev, [buyer]: val }));
-
-    const recvKey = makeReceivedAmountMapKey(buyer, activePeriodKey);
-    const prevAmt = parseFloat(receivedAmountMap[recvKey] || '0') || 0;
+    const recvKey = makeReceivedAmountMapKey(buyer, periodKey);
+    const prevAmt = parseFloat(receivedAmountMapRef.current[recvKey] || '0') || 0;
+    const mode = paymentModeMapRef.current[buyer] || 'CASH';
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
 
     let newRecvVal = '0';
     if (val !== 'None') {
@@ -895,7 +1371,7 @@ export const CollectionStatus: React.FC<Props> = ({
         }
       }
 
-      const isGst = (paymentModeMap[buyer] || 'CASH') === 'CHQEE';
+      const isGst = mode === 'CHQEE';
       let cumBaseComm = 0;
 
       parsedRows.forEach(item => {
@@ -920,50 +1396,116 @@ export const CollectionStatus: React.FC<Props> = ({
     }
 
     const nextAmt = parseFloat(newRecvVal) || 0;
+    setPaidTillMonthMap(prev => ({ ...prev, [buyer]: val }));
     setReceivedAmountMap(prev => ({ ...prev, [recvKey]: newRecvVal }));
-    appendDiffLedgerEntry(buyer, prevAmt, nextAmt, paymentModeMap[buyer] || 'CASH', `Paid Till: ${val}`);
-    saveCycleBuyerEntryToFirestore(cycleId, buyer, {
-      paidTillMonth: val,
-      receivedAmount: { periodKey: activePeriodKey, val: newRecvVal },
-      createdAt: ts.createdAt,
-      updatedAt: ts.updatedAt,
-      lastPaymentAt: ts.lastPaymentAt || undefined,
-    });
-  }, [activeCycle.id, activePeriodKey, availableMonthsList, parsedRows, paymentModeMap, receivedAmountMap, commissionType, commissionRate, fixedRate, recordBuyerEditTimestamp, appendDiffLedgerEntry]);
+
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'paidTillMonth',
+        value: val,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+        lastPaymentAt: ts.lastPaymentAt,
+      },
+      { immediate: true }
+    );
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'receivedAmount',
+        periodKey,
+        value: newRecvVal,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+        lastPaymentAt: ts.lastPaymentAt,
+        ledgerDelta: { prevAmt, nextAmt, paymentMode: mode, remarks: `Paid Till: ${val}` },
+      },
+      { immediate: true }
+    );
+  }, [activeCycle.id, activeCycle.isJointView, activePeriodKey, availableMonthsList, parsedRows, commissionType, commissionRate, fixedRate, recordBuyerEditTimestamp]);
 
   const togglePaymentStatus = useCallback((buyer: string, currentStatus?: string) => {
+    if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
+    const activeStatus = paymentStatusMapRef.current[buyer] || currentStatus || 'Not Received';
+    const nextStatus: 'Received' | 'Not Received' = activeStatus === 'Received' ? 'Not Received' : 'Received';
     const ts = recordBuyerEditTimestamp(buyer, false);
-    setPaymentStatusMap(prev => {
-      const activeStatus = prev[buyer] || currentStatus || 'Not Received';
-      const nextStatus = activeStatus === 'Received' ? 'Not Received' : 'Received';
-      saveCycleBuyerEntryToFirestore(cycleId, buyer, { paymentStatus: nextStatus, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
-      return { ...prev, [buyer]: nextStatus };
-    });
-  }, [activeCycle.id, recordBuyerEditTimestamp]);
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
+
+    setPaymentStatusMap(prev => ({ ...prev, [buyer]: nextStatus }));
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'paymentStatus',
+        value: nextStatus,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+      },
+      { immediate: true }
+    );
+  }, [activeCycle.id, activeCycle.isJointView, recordBuyerEditTimestamp]);
 
   const handleBillNosChange = useCallback((buyer: string, val: string) => {
+    if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
     const ts = recordBuyerEditTimestamp(buyer, false);
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
+
     setCustomBillNosMap(prev => ({ ...prev, [buyer]: val }));
-    saveCycleBuyerEntryToFirestore(cycleId, buyer, { customBillNo: val, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
-  }, [activeCycle.id, recordBuyerEditTimestamp]);
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'customBillNo',
+        value: val,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+      },
+      { debounceMs: 450 }
+    );
+  }, [activeCycle.id, activeCycle.isJointView, recordBuyerEditTimestamp]);
 
   const handleRemarksChange = useCallback((buyer: string, val: string) => {
+    if (activeCycle.isJointView) return;
     const cycleId = activeCycle.id;
     const ts = recordBuyerEditTimestamp(buyer, false);
-    setRemarksMap(prev => ({ ...prev, [buyer]: val }));
-    saveCycleBuyerEntryToFirestore(cycleId, buyer, { remark: val, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
-  }, [activeCycle.id, recordBuyerEditTimestamp]);
+    const expectedUpdatedAt = docUpdatedAtByCycleRef.current[cycleId]?.[buyer] ?? null;
 
-  // PDF Generation (with error handling & duplicate-click guard)
-  const pdfExportingRef = useRef(false);
+    setRemarksMap(prev => ({ ...prev, [buyer]: val }));
+    editQueueRef.current?.enqueueEdit(
+      {
+        cycleId,
+        isJointView: activeCycle.isJointView,
+        buyer,
+        field: 'remark',
+        value: val,
+        expectedUpdatedAt,
+        createdAt: ts.createdAt,
+      },
+      { debounceMs: 450 }
+    );
+  }, [activeCycle.id, activeCycle.isJointView, recordBuyerEditTimestamp]);
+
+  // PDF Generation
   const generateCollectionDueListPDF = async () => {
     if (pdfExportingRef.current) return;
     pdfExportingRef.current = true;
     setShowPdfModal(false);
 
     try {
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
+
       const isPdfAllPlaces = pdfSelectedPlaces.includes('all') || pdfSelectedPlaces.length === 0;
 
       const pdfRows = aggregatedBuyers.filter(b => {
@@ -978,10 +1520,6 @@ export const CollectionStatus: React.FC<Props> = ({
         return true;
       });
 
-      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
-        import('jspdf'),
-        import('jspdf-autotable'),
-      ]);
       const doc = new jsPDF({ orientation: pdfOrientation, unit: 'pt', format: 'a4' });
     const pageWidth = doc.internal.pageSize.getWidth();
     const marginX = 20;
@@ -1179,10 +1717,10 @@ export const CollectionStatus: React.FC<Props> = ({
         .replace(/[^a-zA-Z0-9_]/g, '');
     }
     const monthSuffix = pdfMonthFilter === 'all' ? '' : `_${pdfMonthFilter.replace(/\s+/g, '_')}`;
-    doc.save(`Collection_Due_List_${activeCycle.shortLabel}_${placeSuffix}${monthSuffix}.pdf`);
-    } catch (err: any) {
-      console.error('Failed to generate Collection Due List PDF:', err);
-      alert(`Failed to generate PDF: ${err?.message || 'Unable to load PDF module. Please check your connection and try again.'}`);
+      doc.save(`Collection_Due_List_${activeCycle.shortLabel}_${placeSuffix}${monthSuffix}.pdf`);
+    } catch (err) {
+      console.error('Collection PDF export failed:', err);
+      alert('Failed to generate Collection Due List PDF. Please try again.');
     } finally {
       pdfExportingRef.current = false;
     }
@@ -1196,6 +1734,36 @@ export const CollectionStatus: React.FC<Props> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', color: '#1D1D1F' }}>
+      {isJointView && (
+        <div
+          style={{
+            background: 'rgba(59, 130, 246, 0.16)',
+            border: '1px solid rgba(96, 165, 250, 0.45)',
+            color: '#bfdbfe',
+            padding: '0.75rem 1rem',
+            borderRadius: '10px',
+            fontSize: '12.5px',
+          }}
+        >
+          <strong>Joint View ({activeCycle.periodLabel}):</strong>{' '}
+          Combining transactions and received amounts from <strong>April – July 2026</strong> and <strong>August – November 2026</strong>. Payment edits are read-only here — switch to an individual billing cycle to record or edit payments.
+        </div>
+      )}
+      {isJointView && jointViewComputation && jointViewComputation.ambiguousBuyerFlags.length > 0 && (
+        <div
+          style={{
+            background: 'rgba(217, 119, 6, 0.16)',
+            border: '1px solid rgba(251, 191, 36, 0.45)',
+            color: '#92400E',
+            padding: '0.65rem 1rem',
+            borderRadius: '10px',
+            fontSize: '12px',
+          }}
+        >
+          <strong>Ambiguous Buyer Identities Flagged ({jointViewComputation.ambiguousBuyerFlags.length}):</strong>{' '}
+          {jointViewComputation.ambiguousBuyerFlags.map((f) => f.variants.join(' / ')).join(' | ')} — kept separate to avoid merging different buyers.
+        </div>
+      )}
       {isHistoricalMigrationPending && (
         <div
           style={{
@@ -1225,7 +1793,7 @@ export const CollectionStatus: React.FC<Props> = ({
 
         <div className="liquid-glass-panel liquid-card liquid-enter" style={{ border: '1px solid rgba(56, 189, 248, 0.25)', padding: '0.85rem', borderRadius: '10px' }}>
           <span style={{ fontSize: '11px', color: '#6E6E73', fontWeight: 600, display: 'block', marginBottom: '3px' }}>Total Quantity</span>
-          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#38bdf8' }}>{summaryTotals.totalQty.toFixed(2)} <span style={{ fontSize: '0.8rem' }}>qtl</span></span>
+          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#0369A1' }}>{summaryTotals.totalQty.toFixed(2)} <span style={{ fontSize: '0.8rem' }}>qtl</span></span>
         </div>
 
         <div className="liquid-glass-panel liquid-card liquid-enter liquid-enter-delay-1" style={{ padding: '0.85rem', borderRadius: '10px' }}>
@@ -1234,8 +1802,8 @@ export const CollectionStatus: React.FC<Props> = ({
         </div>
 
         <div className="liquid-glass-panel liquid-card liquid-enter liquid-enter-delay-1" style={{ background: 'rgba(139, 92, 246, 0.14)', border: '1px solid rgba(139, 92, 246, 0.35)', padding: '0.85rem', borderRadius: '10px' }}>
-          <span style={{ fontSize: '11px', color: '#c084fc', fontWeight: 600, display: 'block', marginBottom: '3px' }}>18% GST ({summaryTotals.chqCount} GST)</span>
-          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#c084fc' }}>₹{summaryTotals.totalGstAmt.toFixed(2)}</span>
+          <span style={{ fontSize: '11px', color: '#6D28D9', fontWeight: 600, display: 'block', marginBottom: '3px' }}>18% GST ({summaryTotals.chqCount} GST)</span>
+          <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#6D28D9' }}>₹{summaryTotals.totalGstAmt.toFixed(2)}</span>
         </div>
 
         <div className="liquid-glass-panel liquid-card liquid-enter liquid-enter-delay-1" style={{ background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '0.85rem', borderRadius: '10px' }}>
@@ -1300,7 +1868,7 @@ export const CollectionStatus: React.FC<Props> = ({
                     ? '1px solid rgba(59, 130, 246, 0.4)'
                     : syncStatus === 'error'
                       ? '1px solid rgba(239, 68, 68, 0.5)'
-                      : '1px solid #D2D2D7',
+                      : '1px solid rgba(148, 163, 184, 0.3)',
                 background: syncStatus === 'synced'
                   ? 'rgba(16, 185, 129, 0.15)'
                   : syncStatus === 'syncing'
@@ -1314,16 +1882,16 @@ export const CollectionStatus: React.FC<Props> = ({
                     ? '#60a5fa'
                     : syncStatus === 'error'
                       ? '#f87171'
-                      : '#52525B',
-                transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
+                      : '#cbd5e1',
+                transition: 'all 0.2s',
               }}
-              title={syncStatus === 'error' ? 'Click to fix Firebase setup' : 'Click to sync all data to Firebase'}
+              title={syncStatus === 'error' ? 'Click to fix Firebase setup' : 'Retry any pending field edits to Firebase'}
             >
               <span style={{
                 width: '8px',
                 height: '8px',
                 borderRadius: '50%',
-                backgroundColor: syncStatus === 'synced' ? '#10b981' : syncStatus === 'syncing' ? '#3b82f6' : syncStatus === 'error' ? '#ef4444' : '#6E6E73',
+                backgroundColor: syncStatus === 'synced' ? '#10b981' : syncStatus === 'syncing' ? '#3b82f6' : syncStatus === 'error' ? '#ef4444' : '#94a3b8',
                 boxShadow: syncStatus === 'synced' ? '0 0 6px #10b981' : syncStatus === 'syncing' ? '0 0 6px #3b82f6' : syncStatus === 'error' ? '0 0 6px #ef4444' : 'none'
               }} />
               {syncStatus === 'synced' && '☁️ Cloud Synced'}
@@ -1332,13 +1900,24 @@ export const CollectionStatus: React.FC<Props> = ({
               {syncStatus === 'error' && '⚠️ Firebase Sync Error'}
             </button>
 
+            {!isJointView && (
+              <button
+                type="button"
+                onClick={handleSyncAllToFirestore}
+                className="liquid-btn-secondary liquid-btn-compact"
+                title="Retry pending explicit field edits to Firebase Cloud (never overwrites full maps)"
+              >
+                <span>🔄</span> Sync to Firebase
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={handleSyncAllToFirestore}
+              onClick={() => setShowBuyerAuditModal(true)}
               className="liquid-btn-secondary liquid-btn-compact"
-              title="Push all Collection Status data to Firebase Cloud"
+              title="Review and resolve August–November buyer names against April–July verified buyers"
             >
-              <span>🔄</span> Sync to Firebase
+              <span>🧾</span> Review Buyer Names
             </button>
 
             <button
@@ -1358,19 +1937,19 @@ export const CollectionStatus: React.FC<Props> = ({
           background: '#F5F5F7',
           padding: '0.85rem',
           borderRadius: '14px',
-          border: '1px solid rgba(0, 0, 0, 0.04)'
+          border: '1px solid #EAEAEF'
         }}>
           {/* Month Tick-Box Multi-Select — Full-Width Top Strip + Reset Bill Nos */}
           <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.65rem' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem', flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#38bdf8' }}>
+                <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#0369A1' }}>
                   📅 Months ({isAllMonths ? 'All' : `${selectedMonths.length}`}):
                 </label>
                 <button
                   type="button"
                   onClick={() => setSelectedMonths(['all'])}
-                  style={{ background: 'transparent', border: 'none', color: '#38bdf8', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ background: 'transparent', border: 'none', color: '#0369A1', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer' }}
                 >
                   All
                 </button>
@@ -1399,7 +1978,7 @@ export const CollectionStatus: React.FC<Props> = ({
                   type="checkbox"
                   checked={selectedMonthsSet.has('all')}
                   onChange={() => setSelectedMonths(selectedMonthsSet.has('all') ? [] : ['all'])}
-                  style={{ accentColor: '#38bdf8', cursor: 'pointer' }}
+                  style={{ accentColor: '#0369A1', cursor: 'pointer' }}
                 />
                 🌟 All Months
               </label>
@@ -1419,7 +1998,7 @@ export const CollectionStatus: React.FC<Props> = ({
                         setSelectedMonths(next.length === availableMonthsList.length ? ['all'] : next);
                       }
                     }}
-                    style={{ accentColor: '#38bdf8', cursor: 'pointer' }}
+                    style={{ accentColor: '#0369A1', cursor: 'pointer' }}
                   />
                   {m}
                 </label>
@@ -1427,27 +2006,29 @@ export const CollectionStatus: React.FC<Props> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setCustomBillNosMap({});
-                if (typeof window !== 'undefined') {
-                  localStorage.removeItem('collection_customBillNosMap');
-                }
-              }}
-              className="liquid-btn-secondary liquid-btn-compact"
-              title="Reset all Bill Nos back to sequential 1, 2, 3..."
-            >
-              🔄 Reset Bill Nos to Sl No
-            </button>
+            {!isJointView && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomBillNosMap({});
+                  if (typeof window !== 'undefined') {
+                    localStorage.removeItem('collection_customBillNosMap');
+                  }
+                }}
+                className="liquid-btn-secondary liquid-btn-compact"
+                title="Reset all Bill Nos back to sequential 1, 2, 3..."
+              >
+                🔄 Reset Bill Nos to Sl No
+              </button>
+            )}
           </div>
 
           {/* GST View Switcher */}
           <div>
-            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#c084fc', marginBottom: '5px' }}>
+            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#6D28D9', marginBottom: '5px' }}>
               ⚖️ GST View Mode
             </label>
-            <div style={{ display: 'flex', gap: '3px', background: '#F5F5F7', padding: '3px', borderRadius: '8px', border: '1px solid #EAEAEF' }}>
+            <div style={{ display: 'flex', gap: '3px', background: '#F5F5F7', padding: '3px', borderRadius: '8px', border: '1px solid #D2D2D7' }}>
               {(['All', 'With GST', 'Without GST'] as const).map(mode => (
                 <button
                   key={mode}
@@ -1463,8 +2044,8 @@ export const CollectionStatus: React.FC<Props> = ({
                     background: gstViewFilter === mode
                       ? (mode === 'With GST' ? 'linear-gradient(135deg, #8b5cf6, #7c3aed)' : mode === 'Without GST' ? 'linear-gradient(135deg, #10b981, #059669)' : 'linear-gradient(135deg, #3b82f6, #2563eb)')
                       : 'transparent',
-                    color: gstViewFilter === mode ? '#ffffff' : '#6E6E73',
-                    transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease'
+                    color: gstViewFilter === mode ? '#ffffff' : '#94a3b8',
+                    transition: 'all 0.2s'
                   }}
                 >
                   {mode === 'With GST' ? 'GST' : mode === 'Without GST' ? 'NO GST' : 'All'}
@@ -1478,7 +2059,7 @@ export const CollectionStatus: React.FC<Props> = ({
             <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#B45309', marginBottom: '5px' }}>
               📊 Payment Tally Filter
             </label>
-            <div style={{ display: 'flex', gap: '3px', background: '#F5F5F7', padding: '3px', borderRadius: '8px', border: '1px solid #EAEAEF' }}>
+            <div style={{ display: 'flex', gap: '3px', background: '#F5F5F7', padding: '3px', borderRadius: '8px', border: '1px solid #D2D2D7' }}>
               {(['All', 'Not Received', 'Partial', 'Received'] as const).map(st => (
                 <button
                   key={st}
@@ -1499,8 +2080,8 @@ export const CollectionStatus: React.FC<Props> = ({
                     background: filterPaymentStatus === st
                       ? (st === 'Received' ? 'linear-gradient(135deg, #10b981, #059669)' : st === 'Partial' ? 'linear-gradient(135deg, #f59e0b, #d97706)' : st === 'Not Received' ? 'linear-gradient(135deg, #ef4444, #dc2626)' : 'linear-gradient(135deg, #3b82f6, #2563eb)')
                       : 'transparent',
-                    color: filterPaymentStatus === st ? '#ffffff' : '#6E6E73',
-                    transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease'
+                    color: filterPaymentStatus === st ? '#ffffff' : '#94a3b8',
+                    transition: 'all 0.2s'
                   }}
                 >
                   {st === 'Not Received' ? 'Unpaid' : st}
@@ -1531,7 +2112,7 @@ export const CollectionStatus: React.FC<Props> = ({
 
           {/* Place Filter Dropdown */}
           <div>
-            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#38bdf8', marginBottom: '5px' }}>
+            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#0369A1', marginBottom: '5px' }}>
               📍 Place Filter
             </label>
             <AppleGlassSelect
@@ -1545,72 +2126,108 @@ export const CollectionStatus: React.FC<Props> = ({
           </div>
 
           {/* Search Input */}
-          <div>
-            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, color: '#6E6E73', marginBottom: '5px' }}>
-              🔍 Search Buyer / Bill
-            </label>
-            <input
-              type="text"
-              placeholder="Search buyer or bill #..."
-              value={buyerSearch}
-              onChange={e => setBuyerSearch(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '7px 14px',
-                fontSize: '12.5px',
-              }}
-            />
+          <div style={{ gridColumn: 'span 2', minWidth: '240px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+              <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#1D1D1F' }}>
+                🔍 Search Buyer / Bill
+              </label>
+              <span style={{ fontSize: '11px', color: '#6E6E73', fontWeight: 600 }}>
+                Showing {filteredBuyers.length} of {aggregatedBuyers.length}
+              </span>
+            </div>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <input
+                type="text"
+                placeholder="Search buyer name, alias, place, or bill # (e.g. GSS, 130)..."
+                value={buyerSearch}
+                onChange={e => setBuyerSearch(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '8px 34px 8px 14px',
+                  fontSize: '13px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(56, 189, 248, 0.35)',
+                  background: '#F5F5F7',
+                  color: '#1D1D1F',
+                }}
+              />
+              {buyerSearch && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setBuyerSearch('')}
+                  style={{
+                    position: 'absolute',
+                    right: '8px',
+                    background: 'rgba(148, 163, 184, 0.18)',
+                    border: 'none',
+                    borderRadius: '999px',
+                    width: '20px',
+                    height: '20px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#1D1D1F',
+                    fontSize: '11px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
 
       {/* ⚡ OPTIMIZED TABLE CONTAINER WITH DENSE ROW PADDING */}
       <div style={{
-        background: '#FFFFFF',
+        background: 'linear-gradient(145deg, #FFFFFF, #F5F5F7)',
+        backdropFilter: 'blur(16px)',
         border: '1px solid #D2D2D7',
-        borderRadius: '10px',
+        borderRadius: '14px',
         overflow: 'hidden',
-        boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
-        contain: 'layout style'
+        boxShadow: '0 8px 30px rgba(0, 0, 0, 0.3)'
       }}>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
+            <thead style={{ position: 'sticky', top: 0, zIndex: 10, backdropFilter: 'blur(10px)' }}>
               <tr style={{
-                background: '#F5F5F7',
-                color: '#6E6E73',
-                borderBottom: '1px solid #D2D2D7',
+                background: 'linear-gradient(180deg, #1e293b 0%, #0f172a 100%)',
+                color: '#1D1D1F',
+                borderBottom: '2px solid rgba(59, 130, 246, 0.4)',
                 textAlign: 'left',
                 textTransform: 'uppercase',
-                fontSize: '11px',
-                fontWeight: 600,
-                letterSpacing: '0.04em',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                letterSpacing: '0.05em',
+                fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
               }}>
-                <th style={{ padding: '9px 6px', width: '32px', textAlign: 'center', color: '#6E6E73' }}>#</th>
-                <th style={{ padding: '9px 10px', minWidth: '125px', color: '#1D1D1F' }}>Buyer Name</th>
-                <th style={{ padding: '9px 8px', width: '70px', maxWidth: '75px', color: '#0369A1' }}>Place</th>
-                <th style={{ padding: '9px 8px', textAlign: 'center', minWidth: '85px', color: '#1D1D1F' }}>Qty (qtl)</th>
-                <th style={{ padding: '9px 8px', width: '110px', textAlign: 'center', color: '#6D28D9' }}>Mode</th>
-                <th style={{ padding: '9px 10px', textAlign: 'right', minWidth: '85px', color: '#52525B' }}>Base Comm</th>
-                <th style={{ padding: '9px 10px', textAlign: 'right', minWidth: '85px', color: '#6D28D9' }}>18% GST</th>
-                <th style={{ padding: '9px 10px', textAlign: 'right', minWidth: '95px', color: '#B45309', fontWeight: 700 }}>Total Payable</th>
+                <th style={{ padding: '11px 6px', width: '32px', textAlign: 'center', color: '#6E6E73' }}>#</th>
+                <th style={{ padding: '11px 10px', minWidth: '125px', color: '#1D1D1F' }}>Buyer Name</th>
+                <th style={{ padding: '11px 8px', width: '70px', maxWidth: '75px', color: '#0369A1' }}>Place</th>
+                <th style={{ padding: '11px 8px', textAlign: 'center', minWidth: '85px', color: '#1D1D1F' }}>Qty (qtl)</th>
+                <th style={{ padding: '11px 8px', width: '110px', textAlign: 'center', color: '#6D28D9' }}>Mode</th>
+                <th style={{ padding: '11px 10px', textAlign: 'right', minWidth: '85px', color: '#52525B' }}>Base Comm</th>
+                <th style={{ padding: '11px 10px', textAlign: 'right', minWidth: '85px', color: '#6D28D9' }}>18% GST</th>
+                <th style={{ padding: '11px 10px', textAlign: 'right', minWidth: '95px', color: '#B45309', fontWeight: 800 }}>Total Payable</th>
                 <th style={{
-                  padding: '9px 10px',
+                  padding: '11px 10px',
                   minWidth: '125px',
                   textAlign: 'right',
-                  background: '#EFF6FF',
+                  background: 'rgba(59, 130, 246, 0.25)',
                   color: '#1D4ED8',
-                  fontWeight: 700,
-                  borderLeft: '1px solid #BFDBFE',
-                  borderRight: '1px solid #BFDBFE'
+                  fontWeight: 800,
+                  borderLeft: '1px solid rgba(59, 130, 246, 0.3)',
+                  borderRight: '1px solid rgba(59, 130, 246, 0.3)'
                 }}>
                   💵 Received Amt
                 </th>
-                <th style={{ padding: '9px 10px', textAlign: 'right', color: '#B91C1C', fontWeight: 700, minWidth: '95px' }}>Balance Due</th>
-                <th style={{ padding: '9px 8px', minWidth: '115px', color: '#B45309', textAlign: 'center' }}>📅 Paid Till</th>
-                <th style={{ padding: '9px 6px', width: '55px', maxWidth: '60px', textAlign: 'center', color: '#52525B' }}>Bill No</th>
-                <th style={{ padding: '9px 8px', width: '100px', textAlign: 'center', color: '#15803D' }}>Status</th>
-                <th style={{ padding: '9px 10px', minWidth: '130px', color: '#0369A1' }}>📝 Remarks</th>
+                <th style={{ padding: '11px 10px', textAlign: 'right', color: '#B91C1C', fontWeight: 800, minWidth: '95px' }}>Balance Due</th>
+                <th style={{ padding: '11px 8px', minWidth: '115px', color: '#B45309', textAlign: 'center' }}>📅 Paid Till</th>
+                <th style={{ padding: '11px 6px', width: '55px', maxWidth: '60px', textAlign: 'center', color: '#52525B' }}>Bill No</th>
+                <th style={{ padding: '11px 8px', width: '100px', textAlign: 'center', color: '#15803D' }}>Status</th>
+                <th style={{ padding: '11px 10px', minWidth: '130px', color: '#0369A1' }}>📝 Remarks</th>
               </tr>
             </thead>
             <tbody>
@@ -1618,7 +2235,28 @@ export const CollectionStatus: React.FC<Props> = ({
                 <tr>
                   <td colSpan={14} style={{ padding: '2.5rem', textAlign: 'center', color: '#6E6E73' }}>
                     <div style={{ fontSize: '1.6rem', marginBottom: '6px' }}>🔍</div>
-                    <div style={{ fontWeight: 600, fontSize: '13.5px', color: '#6E6E73' }}>No buyer collection records match current filters.</div>
+                    <div style={{ fontWeight: 600, fontSize: '13.5px', color: '#6E6E73' }}>
+                      {buyerSearch.trim()
+                        ? `No buyer records matched "${buyerSearch.trim()}" under current filters.`
+                        : 'No buyer collection records match current filters.'}
+                    </div>
+                    {(buyerSearch.trim() || filterPaymentStatus !== 'All' || unpaidPaidTillFilter !== 'all' || gstViewFilter !== 'All' || !isAllPlaces || !isAllMonths) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBuyerSearch('');
+                          setFilterPaymentStatus('All');
+                          setUnpaidPaidTillFilter('all');
+                          setGstViewFilter('All');
+                          setSelectedPlaces(['all']);
+                          setSelectedMonths(['all']);
+                        }}
+                        className="liquid-btn-secondary liquid-btn-compact"
+                        style={{ marginTop: '0.75rem' }}
+                      >
+                        Reset Filters
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -1632,11 +2270,11 @@ export const CollectionStatus: React.FC<Props> = ({
                         style={{
                           borderBottom: '1px solid #EAEAEF',
                           background: isTallied
-                            ? '#ECFDF5'
+                            ? 'rgba(16, 185, 129, 0.04)'
                             : isPartial
-                              ? '#FFFBEB'
-                              : idx % 2 === 1 ? '#FAFAFA' : '#FFFFFF',
-                          transition: 'background 0.12s',
+                              ? 'rgba(245, 158, 11, 0.04)'
+                              : 'transparent',
+                          transition: 'background 0.15s',
                         }}
                       >
                         <td style={{ padding: '8px', textAlign: 'center', color: '#6E6E73', fontWeight: 600 }}>
@@ -1652,8 +2290,8 @@ export const CollectionStatus: React.FC<Props> = ({
                         <td style={{ padding: '8px 4px', color: '#52525B', maxWidth: '65px' }}>
                           <span
                             style={{
-                              background: '#F4F4F5',
-                              border: '1px solid #E4E4E7',
+                              background: 'rgba(255,255,255,0.07)',
+                              border: '1px solid #EAEAEF',
                               padding: '2px 5px',
                               borderRadius: '4px',
                               fontSize: '10.5px',
@@ -1662,8 +2300,7 @@ export const CollectionStatus: React.FC<Props> = ({
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               display: 'inline-block',
-                              maxWidth: '60px',
-                              color: '#52525B'
+                              maxWidth: '60px'
                             }}
                             title={b.place}
                           >
@@ -1678,17 +2315,19 @@ export const CollectionStatus: React.FC<Props> = ({
                         <td style={{ padding: '8px', textAlign: 'center' }}>
                           <button
                             type="button"
-                            onClick={() => togglePaymentMode(b.buyer, b.paymentMode)}
+                            disabled={isJointView}
+                            onClick={() => !isJointView && togglePaymentMode(b.buyer, b.paymentMode)}
                             style={{
                               padding: '4px 10px',
                               borderRadius: '16px',
-                              border: b.paymentMode === 'CHQEE' ? '1px solid #DDD6FE' : '1px solid #BBF7D0',
+                              border: b.paymentMode === 'CHQEE' ? '1px solid rgba(139, 92, 246, 0.4)' : '1px solid rgba(16, 185, 129, 0.4)',
                               fontSize: '11px',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                              background: b.paymentMode === 'CHQEE' ? '#F5F3FF' : '#ECFDF5',
-                              color: b.paymentMode === 'CHQEE' ? '#6D28D9' : '#15803D',
-                              transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
+                              fontWeight: 800,
+                              cursor: isJointView ? 'default' : 'pointer',
+                              opacity: isJointView ? 0.8 : 1,
+                              background: b.paymentMode === 'CHQEE' ? 'rgba(139, 92, 246, 0.18)' : 'rgba(16, 185, 129, 0.18)',
+                              color: b.paymentMode === 'CHQEE' ? '#c084fc' : '#34d399',
+                              transition: 'all 0.15s',
                             }}
                           >
                             {b.paymentMode === 'CHQEE' ? 'GST' : 'NO GST'}
@@ -1698,31 +2337,32 @@ export const CollectionStatus: React.FC<Props> = ({
                         <td style={{ padding: '8px', textAlign: 'right', color: '#52525B', fontWeight: 600 }}>
                           ₹{b.baseComm.toFixed(2)}
                         </td>
-                        <td style={{ padding: '8px', textAlign: 'right', color: b.isGst ? '#6D28D9' : '#6E6E73', fontWeight: b.isGst ? 700 : 400 }}>
+                        <td style={{ padding: '8px', textAlign: 'right', color: b.isGst ? '#c084fc' : '#64748b', fontWeight: b.isGst ? 700 : 400 }}>
                           ₹{b.gstAmt.toFixed(2)}
                         </td>
-                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700, color: '#B45309' }}>
+                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: '#B45309' }}>
                           ₹{b.totalPayable.toFixed(2)}
                         </td>
 
                         {/* Received Amount Input */}
-                        <td style={{ padding: '8px', background: '#F0F7FF' }}>
+                        <td style={{ padding: '8px', background: 'rgba(59, 130, 246, 0.08)' }}>
                           <input
                             type="number"
                             step="any"
                             inputMode="decimal"
+                            disabled={isJointView}
                             value={b.receivedAmtStr}
                             placeholder="0.00"
-                            onChange={e => handleReceivedAmtChange(b.buyer, e.target.value)}
+                            onChange={e => !isJointView && handleReceivedAmtChange(b.buyer, e.target.value)}
                             style={{
                               width: '100%',
                               padding: '5px 8px',
-                              borderRadius: '6px',
-                              border: '1px solid #93C5FD',
-                              background: '#FFFFFF',
+                              borderRadius: '7px',
+                              border: '1.5px solid rgba(59, 130, 246, 0.45)',
+                              background: '#F5F5F7',
                               color: '#1D4ED8',
-                              fontSize: '12.5px',
-                              fontWeight: 700,
+                              fontSize: '13px',
+                              fontWeight: 800,
                               textAlign: 'right',
                               outline: 'none',
                               appearance: 'none',
@@ -1733,24 +2373,25 @@ export const CollectionStatus: React.FC<Props> = ({
                         </td>
 
                         {/* Balance Due */}
-                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700, color: b.balanceDue > 0 ? '#B91C1C' : '#15803D' }}>
+                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: b.balanceDue > 0 ? '#f87171' : '#34d399' }}>
                           ₹{b.balanceDue.toFixed(2)}
                         </td>
 
                         {/* Paid Till Month Dropdown */}
                         <td style={{ padding: '8px', textAlign: 'center' }}>
                           <select
+                            disabled={isJointView}
                             value={b.paidTillMonth}
-                            onChange={e => handlePaidTillMonthChange(b.buyer, e.target.value)}
+                            onChange={e => !isJointView && handlePaidTillMonthChange(b.buyer, e.target.value)}
                             style={{
                               width: '100%',
                               padding: '5px 6px',
                               borderRadius: '6px',
-                              border: '1px solid #D2D2D7',
-                              background: '#FFFFFF',
-                              color: b.paidTillMonth === 'Fully Paid' ? '#15803D' : b.paidTillMonth === 'None' ? '#B91C1C' : '#B45309',
+                              border: '1px solid #FDE68A',
+                              background: '#F5F5F7',
+                              color: b.paidTillMonth === 'Fully Paid' ? '#34d399' : b.paidTillMonth === 'None' ? '#f87171' : '#fbbf24',
                               fontSize: '11.5px',
-                              fontWeight: 600,
+                              fontWeight: 700,
                               outline: 'none',
                               cursor: 'pointer'
                             }}
@@ -1768,19 +2409,20 @@ export const CollectionStatus: React.FC<Props> = ({
                           <input
                             type="text"
                             maxLength={6}
+                            disabled={isJointView}
                             value={b.billNos}
                             placeholder="#"
-                            onChange={e => handleBillNosChange(b.buyer, e.target.value)}
+                            onChange={e => !isJointView && handleBillNosChange(b.buyer, e.target.value)}
                             style={{
                               width: '100%',
                               maxWidth: '48px',
                               padding: '5px 4px',
                               borderRadius: '6px',
                               border: '1px solid #D2D2D7',
-                              background: '#FFFFFF',
+                              background: '#F5F5F7',
                               color: '#1D1D1F',
                               fontSize: '11.5px',
-                              fontWeight: 600,
+                              fontWeight: 700,
                               textAlign: 'center',
                               outline: 'none',
                             }}
@@ -1790,30 +2432,24 @@ export const CollectionStatus: React.FC<Props> = ({
                         {/* Status Button */}
                         <td style={{ padding: '8px', textAlign: 'center' }}>
                           <button
-                            onClick={() => togglePaymentStatus(b.buyer, b.paymentStatus)}
+                            disabled={isJointView}
+                            onClick={() => !isJointView && togglePaymentStatus(b.buyer, b.paymentStatus)}
                             style={{
                               width: '100%',
-                              padding: '4px 8px',
-                              borderRadius: '6px',
-                              border: isTallied || b.paymentStatus === 'Received'
-                                ? '1px solid #BBF7D0'
-                                : isPartial
-                                  ? '1px solid #FDE68A'
-                                  : '1px solid #FECACA',
-                              fontWeight: 600,
+                              padding: '5px 8px',
+                              borderRadius: '16px',
+                              border: 'none',
+                              fontWeight: 800,
                               fontSize: '11px',
                               cursor: 'pointer',
                               background: isTallied || b.paymentStatus === 'Received'
-                                ? '#ECFDF5'
+                                ? 'linear-gradient(135deg, #10b981, #059669)'
                                 : isPartial
-                                  ? '#FFFBEB'
-                                  : '#FEF2F2',
-                              color: isTallied || b.paymentStatus === 'Received'
-                                ? '#15803D'
-                                : isPartial
-                                  ? '#B45309'
-                                  : '#B91C1C',
-                              transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
+                                  ? 'linear-gradient(135deg, #f59e0b, #d97706)'
+                                  : 'linear-gradient(135deg, #ef4444, #dc2626)',
+                              color: '#ffffff',
+                              boxShadow: isTallied ? '0 2px 8px rgba(16,185,129,0.3)' : '0 2px 8px rgba(239,68,68,0.3)',
+                              transition: 'all 0.15s',
                             }}
                           >
                             {isTallied || b.paymentStatus === 'Received' ? '✓ Tallied' : isPartial ? '⏳ Partial' : '✕ Unpaid'}
@@ -1824,16 +2460,17 @@ export const CollectionStatus: React.FC<Props> = ({
                         <td style={{ padding: '6px' }}>
                           <input
                             type="text"
+                            disabled={isJointView}
                             value={b.remarks}
                             placeholder="Add note..."
-                            onChange={e => handleRemarksChange(b.buyer, e.target.value)}
+                            onChange={e => !isJointView && handleRemarksChange(b.buyer, e.target.value)}
                             style={{
                               width: '100%',
                               padding: '5px 7px',
                               borderRadius: '6px',
                               border: '1px solid rgba(56, 189, 248, 0.35)',
                               background: '#F5F5F7',
-                              color: '#38bdf8',
+                              color: '#0369A1',
                               fontSize: '11.5px',
                               fontWeight: 600,
                               outline: 'none',
@@ -1860,6 +2497,9 @@ export const CollectionStatus: React.FC<Props> = ({
                               showGstInPdf={showGstInPdf}
                               initialTimestamps={timestampsMap[b.buyer]}
                               externalLedgerTick={externalLedgerTick}
+                              currentCyclePayable={b.totalPayable}
+                              currentCycleReceived={b.receivedAmt}
+                              periodBreakdown={b.periodBreakdown}
                             />
                           </td>
                         </tr>
@@ -1873,22 +2513,104 @@ export const CollectionStatus: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* PDF Modal */}
-      {showPdfModal && (
-        <div style={{
-          position: 'fixed', inset: 0, zIndex: 2000,
-          background: '#F5F5F7', backdropFilter: 'blur(8px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          padding: '1rem', fontFamily: "'Inter','Segoe UI',sans-serif"
-        }}>
+      <BuyerNameAuditModal
+        isOpen={showBuyerAuditModal}
+        onClose={() => setShowBuyerAuditModal(false)}
+        activeCycle={activeCycle}
+        aprJulTransactions={(allTransactions && allTransactions.length > 0 ? allTransactions : data).filter((r) => {
+          const tag = r.__sourceCycleId || r.cycleId;
+          if (tag) return tag === HISTORICAL_CYCLE_ID;
+          const d = parseTransactionDate(r['DATE'] || r['Date'] || r.date);
+          return d ? d.getFullYear() === 2026 && d.getMonth() + 1 >= 4 && d.getMonth() + 1 <= 7 : false;
+        })}
+        augNovTransactions={(allTransactions && allTransactions.length > 0 ? allTransactions : data).filter((r) => {
+          const tag = r.__sourceCycleId || r.cycleId;
+          if (tag) return tag === NEW_CYCLE_ID;
+          const d = parseTransactionDate(r['DATE'] || r['Date'] || r.date);
+          return d ? d.getFullYear() === 2026 && d.getMonth() + 1 >= 8 && d.getMonth() + 1 <= 11 : false;
+        })}
+        aprJulCollectionEntries={sourceEntriesByCycle[HISTORICAL_CYCLE_ID]}
+        augNovCollectionEntries={
+          sourceEntriesByCycle[NEW_CYCLE_ID] || {
+            paymentStatusMap: activeCycle.id === NEW_CYCLE_ID ? paymentStatusMap : {},
+            customBillNosMap: activeCycle.id === NEW_CYCLE_ID ? customBillNosMap : {},
+            remarksMap: activeCycle.id === NEW_CYCLE_ID ? remarksMap : {},
+            receivedAmountMap: activeCycle.id === NEW_CYCLE_ID ? receivedAmountMap : {},
+            paymentModeMap: activeCycle.id === NEW_CYCLE_ID ? paymentModeMap : {},
+            paidTillMonthMap: activeCycle.id === NEW_CYCLE_ID ? paidTillMonthMap : {},
+          }
+        }
+        aprJulSettings={(() => {
+          const c = cycles.find((cy) => cy.id === HISTORICAL_CYCLE_ID);
+          const base = {
+            commissionType: c?.settings?.commissionType || commissionType,
+            commissionRate: c?.settings?.commissionRate ?? commissionRate,
+            fixedRate: c?.settings?.fixedRate ?? fixedRate,
+          };
+          if (typeof window !== 'undefined') {
+            try {
+              const raw = localStorage.getItem(getCycleStorageKey(HISTORICAL_CYCLE_ID, 'settings'));
+              if (raw) {
+                const p = JSON.parse(raw);
+                return {
+                  commissionType: p.commissionType || base.commissionType,
+                  commissionRate: typeof p.commissionRate === 'number' ? p.commissionRate : base.commissionRate,
+                  fixedRate: typeof p.fixedRate === 'number' ? p.fixedRate : base.fixedRate,
+                };
+              }
+            } catch { }
+          }
+          return base;
+        })()}
+        augNovSettings={(() => {
+          const c = cycles.find((cy) => cy.id === NEW_CYCLE_ID);
+          const base = {
+            commissionType: c?.settings?.commissionType || commissionType,
+            commissionRate: c?.settings?.commissionRate ?? commissionRate,
+            fixedRate: c?.settings?.fixedRate ?? fixedRate,
+          };
+          if (typeof window !== 'undefined') {
+            try {
+              const raw = localStorage.getItem(getCycleStorageKey(NEW_CYCLE_ID, 'settings'));
+              if (raw) {
+                const p = JSON.parse(raw);
+                return {
+                  commissionType: p.commissionType || base.commissionType,
+                  commissionRate: typeof p.commissionRate === 'number' ? p.commissionRate : base.commissionRate,
+                  fixedRate: typeof p.fixedRate === 'number' ? p.fixedRate : base.fixedRate,
+                };
+              }
+            } catch { }
+          }
+          return base;
+        })()}
+        generatedBills={generatedBills}
+        registry={buyerAliasRegistry}
+        onRegistryUpdated={(next) => onBuyerAliasRegistryUpdated?.(next)}
+        onTransactionsUpdated={onCycleTransactionsUpdated}
+      />
+
+      {/* PDF Modal (portaled to document.body to avoid stacking-context traps) */}
+      {showPdfModal && typeof document !== 'undefined' && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Collection Due List PDF Options"
+          style={{
+            position: 'fixed', inset: 0, zIndex: 1000,
+            background: '#F5F5F7', backdropFilter: 'blur(8px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            padding: '1rem', fontFamily: "'Inter','Segoe UI',sans-serif"
+          }}
+        >
           <div style={{
             background: '#ffffff', borderRadius: '16px', width: '100%', maxWidth: '490px',
             padding: '1.5rem', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.4)',
-            color: '#FFFFFF'
+            color: '#1e293b'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '0.4rem' }}>
               <span style={{ fontSize: '1.3rem' }}>📄</span>
-              <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, color: '#1D1D1F' }}>
+              <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, color: '#0f172a' }}>
                 Collection Due List PDF Options
               </h3>
             </div>
@@ -1897,7 +2619,7 @@ export const CollectionStatus: React.FC<Props> = ({
             </p>
 
             <div style={{ marginBottom: '0.85rem' }}>
-              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#52525B' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#334155' }}>
                 Month Filter for PDF:
               </label>
               <select
@@ -1905,8 +2627,8 @@ export const CollectionStatus: React.FC<Props> = ({
                 onChange={e => setPdfMonthFilter(e.target.value)}
                 style={{
                   width: '100%', padding: '7px 10px', borderRadius: '7px',
-                  border: '1px solid #52525B', fontSize: '12.5px', background: '#F5F5F7',
-                  color: '#1D1D1F', fontWeight: 600, outline: 'none'
+                  border: '1px solid #cbd5e1', fontSize: '12.5px', background: '#f8fafc',
+                  color: '#0f172a', fontWeight: 600, outline: 'none'
                 }}
               >
                 <option value="all">All Months</option>
@@ -1920,7 +2642,7 @@ export const CollectionStatus: React.FC<Props> = ({
             {/* 📍 Multi-select Place Filter for PDF */}
             <div style={{ marginBottom: '0.85rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '5px' }}>
-                <label style={{ fontWeight: 700, fontSize: '12px', color: '#52525B' }}>
+                <label style={{ fontWeight: 700, fontSize: '12px', color: '#334155' }}>
                   📍 Place Filter for PDF ({allPlacesList.length} Places):
                 </label>
                 <div style={{ display: 'flex', gap: '6px', fontSize: '11px' }}>
@@ -1943,17 +2665,17 @@ export const CollectionStatus: React.FC<Props> = ({
               </div>
 
               <div style={{
-                background: '#F5F5F7',
+                background: '#f8fafc',
                 borderRadius: '7px',
                 padding: '7px 10px',
-                border: '1px solid #52525B',
+                border: '1px solid #cbd5e1',
                 display: 'flex',
                 flexWrap: 'wrap',
                 gap: '6px 12px',
                 maxHeight: '110px',
                 overflowY: 'auto'
               }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', cursor: 'pointer', color: '#1D1D1F', fontWeight: 700 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', cursor: 'pointer', color: '#0f172a', fontWeight: 700 }}>
                   <input
                     type="checkbox"
                     checked={pdfSelectedPlaces.includes('all')}
@@ -1991,10 +2713,10 @@ export const CollectionStatus: React.FC<Props> = ({
             </div>
 
             <div style={{ marginBottom: '0.85rem' }}>
-              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#52525B' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#334155' }}>
                 GST Mode Filter for PDF:
               </label>
-              <div style={{ display: 'flex', gap: '5px', background: '#F5F5F7', padding: '3px', borderRadius: '7px' }}>
+              <div style={{ display: 'flex', gap: '5px', background: '#f1f5f9', padding: '3px', borderRadius: '7px' }}>
                 {(['All', 'With GST', 'Without GST'] as const).map(st => (
                   <button
                     type="button"
@@ -2004,7 +2726,7 @@ export const CollectionStatus: React.FC<Props> = ({
                       flex: 1, padding: '6px 8px', borderRadius: '5px', border: 'none',
                       fontSize: '11.5px', fontWeight: 700, cursor: 'pointer',
                       background: pdfGstFilter === st ? '#2563eb' : 'transparent',
-                      color: pdfGstFilter === st ? '#ffffff' : '#6E6E73',
+                      color: pdfGstFilter === st ? '#ffffff' : '#64748b',
                     }}
                   >
                     {st === 'With GST' ? 'GST Only' : st === 'Without GST' ? 'NO GST Only' : 'All'}
@@ -2014,10 +2736,10 @@ export const CollectionStatus: React.FC<Props> = ({
             </div>
 
             <div style={{ marginBottom: '0.85rem' }}>
-              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#52525B' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#334155' }}>
                 Payment Status Filter for PDF:
               </label>
-              <div style={{ display: 'flex', gap: '5px', background: '#F5F5F7', padding: '3px', borderRadius: '7px' }}>
+              <div style={{ display: 'flex', gap: '5px', background: '#f1f5f9', padding: '3px', borderRadius: '7px' }}>
                 {(['All', 'Not Received', 'Partial', 'Received'] as const).map(st => (
                   <button
                     type="button"
@@ -2027,7 +2749,7 @@ export const CollectionStatus: React.FC<Props> = ({
                       flex: 1, padding: '6px 8px', borderRadius: '5px', border: 'none',
                       fontSize: '11px', fontWeight: 700, cursor: 'pointer',
                       background: pdfPaymentFilter === st ? '#2563eb' : 'transparent',
-                      color: pdfPaymentFilter === st ? '#ffffff' : '#6E6E73',
+                      color: pdfPaymentFilter === st ? '#ffffff' : '#64748b',
                     }}
                   >
                     {st === 'Not Received' ? 'Unpaid' : st}
@@ -2038,10 +2760,10 @@ export const CollectionStatus: React.FC<Props> = ({
 
             {/* Page Orientation Selector */}
             <div style={{ marginBottom: '0.85rem' }}>
-              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#52525B' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#334155' }}>
                 PDF Page Orientation:
               </label>
-              <div style={{ display: 'flex', gap: '5px', background: '#F5F5F7', padding: '3px', borderRadius: '7px' }}>
+              <div style={{ display: 'flex', gap: '5px', background: '#f1f5f9', padding: '3px', borderRadius: '7px' }}>
                 {(['portrait', 'landscape'] as const).map(orient => (
                   <button
                     type="button"
@@ -2051,7 +2773,7 @@ export const CollectionStatus: React.FC<Props> = ({
                       flex: 1, padding: '6px 8px', borderRadius: '5px', border: 'none',
                       fontSize: '11.5px', fontWeight: 700, cursor: 'pointer',
                       background: pdfOrientation === orient ? '#2563eb' : 'transparent',
-                      color: pdfOrientation === orient ? '#ffffff' : '#6E6E73',
+                      color: pdfOrientation === orient ? '#ffffff' : '#64748b',
                       textTransform: 'capitalize'
                     }}
                   >
@@ -2063,11 +2785,11 @@ export const CollectionStatus: React.FC<Props> = ({
 
             {/* Column Toggles Grid */}
             <div style={{ marginBottom: '1.15rem' }}>
-              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '6px', color: '#52525B' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '6px', color: '#334155' }}>
                 Include PDF Columns (ON / OFF):
               </label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', background: '#F5F5F7', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D2D2D7' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', background: '#f8fafc', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
                   <input
                     type="checkbox"
                     checked={pdfIncludeBalanceCol}
@@ -2077,7 +2799,7 @@ export const CollectionStatus: React.FC<Props> = ({
                   Balance Due Column
                 </label>
 
-                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
                   <input
                     type="checkbox"
                     checked={pdfIncludePaidTillCol}
@@ -2087,7 +2809,7 @@ export const CollectionStatus: React.FC<Props> = ({
                   Paid Till Month Column
                 </label>
 
-                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
                   <input
                     type="checkbox"
                     checked={pdfIncludeBillNosCol}
@@ -2097,7 +2819,7 @@ export const CollectionStatus: React.FC<Props> = ({
                   Bill Nos Column
                 </label>
 
-                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
                   <input
                     type="checkbox"
                     checked={pdfIncludeStatusCol}
@@ -2107,7 +2829,7 @@ export const CollectionStatus: React.FC<Props> = ({
                   Tally Status Column
                 </label>
 
-                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
                   <input
                     type="checkbox"
                     checked={pdfIncludeRemarksCol}
@@ -2117,7 +2839,7 @@ export const CollectionStatus: React.FC<Props> = ({
                   Remarks Column
                 </label>
 
-                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
                   <input
                     type="checkbox"
                     checked={pdfIncludeReceivedCol}
@@ -2127,7 +2849,7 @@ export const CollectionStatus: React.FC<Props> = ({
                   Received Amt Column
                 </label>
 
-                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
                   <input
                     type="checkbox"
                     checked={pdfIncludeGstCol}
@@ -2137,7 +2859,7 @@ export const CollectionStatus: React.FC<Props> = ({
                   18% GST Column
                 </label>
 
-                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
                   <input
                     type="checkbox"
                     checked={pdfIncludeCommCol}
@@ -2154,8 +2876,8 @@ export const CollectionStatus: React.FC<Props> = ({
                 type="button"
                 onClick={() => setShowPdfModal(false)}
                 style={{
-                  padding: '8px 16px', borderRadius: '7px', border: '1px solid #52525B',
-                  background: '#F5F5F7', color: '#475569', fontWeight: 700, fontSize: '12.5px',
+                  padding: '8px 16px', borderRadius: '7px', border: '1px solid #cbd5e1',
+                  background: '#f1f5f9', color: '#475569', fontWeight: 700, fontSize: '12.5px',
                   cursor: 'pointer'
                 }}
               >
@@ -2176,7 +2898,8 @@ export const CollectionStatus: React.FC<Props> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { createPortal } from 'react-dom';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import '../styles/DataPreviewB.css';
@@ -934,8 +935,8 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
   return (
     <div className="data-preview">
       {/* ── Buyer-list panel overlay ── */}
-      {showBuyerList && (
-        <div style={{
+      {showBuyerList && typeof document !== 'undefined' && createPortal(
+        <div role="dialog" aria-modal="true" aria-label="Generate Buyer PDFs" style={{
           position: 'fixed', inset: 0, zIndex: 1000,
           background: 'var(--gray-900, #F5F5F7)',
           display: 'flex', flexDirection: 'column',
@@ -1080,7 +1081,8 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
               );
             })}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <div className="preview-header">
@@ -1210,10 +1212,10 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
         </div>
       </div>
       {/* ── Place Selector Modal for Brokerage Due List ── */}
-      {showDueListModal && (
-        <div style={{
-          position: 'fixed', inset: 0, zIndex: 2000,
-          background: '#F5F5F7', backdropFilter: 'blur(4px)',
+      {showDueListModal && typeof document !== 'undefined' && createPortal(
+        <div role="dialog" aria-modal="true" aria-label="Generate Brokerage Due List" style={{
+          position: 'fixed', inset: 0, zIndex: 1000,
+          background: 'rgba(29, 29, 31, 0.30)', backdropFilter: 'blur(4px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           padding: '1rem', fontFamily: "'Inter','Segoe UI',sans-serif"
         }}>
@@ -1438,7 +1440,8 @@ const DataPreviewBuyerSide: React.FC<Props> = ({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

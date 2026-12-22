@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import PortalModal from './PortalModal';
+import type { BuyerPeriodBreakdownRow } from '../lib/jointView';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
@@ -79,6 +81,9 @@ interface BuyerDetailPanelProps {
     lastPaymentAt: string | null;
   };
   externalLedgerTick?: number;
+  currentCyclePayable?: number;
+  currentCycleReceived?: number;
+  periodBreakdown?: BuyerPeriodBreakdownRow[];
 }
 
 const getBuyerLocalStorageKey = (buyerId: string) => `brokerage_v2_buyer_${buyerId}`;
@@ -99,7 +104,11 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   showGstInPdf = true,
   initialTimestamps,
   externalLedgerTick = 0,
+  currentCyclePayable,
+  currentCycleReceived,
+  periodBreakdown,
 }) => {
+  const isJointView = Boolean(activeCycle.isJointView);
   const buyerId = useMemo(() => getPermanentBuyerId(buyerName), [buyerName]);
   const [activeTab, setActiveTab] = useState<'ledger' | 'cycles' | 'bills'>('bills');
   const [loading, setLoading] = useState(false);
@@ -241,6 +250,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   }, [detailState.billedTill]);
 
   const handleSaveBilledTill = async () => {
+    if (isJointView) return;
     const cleaned = billedTillDraft.trim();
     const next: BuyerDetailState = {
       ...detailState,
@@ -303,6 +313,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   };
 
   const handleSaveBillingPolicy = async () => {
+    if (isJointView) return;
     const nextPolicies = { ...bulkCfg.policies };
     if (policyType === 'global_default') {
       delete nextPolicies[buyerId];
@@ -325,6 +336,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   };
 
   const handleApplyOneTimeOverride = async () => {
+    if (isJointView) return;
     const ovObj: OneTimeBillingOverride = {
       buyerId,
       buyerName,
@@ -347,6 +359,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   };
 
   const handleRemoveOverride = async () => {
+    if (isJointView) return;
     const nextOverrides = { ...bulkCfg.overrides };
     delete nextOverrides[buyerId];
     await persistBuyerBulkCfg(
@@ -464,6 +477,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   // ── Create Buyer Billing Cycle & Bill Atomically ──
   const handleCreateBuyerCycle = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isJointView) return;
     setCycleError('');
     if (!cycleStartDate || !cycleEndDate || cycleEndDate < cycleStartDate) {
       setCycleError('End date must be on or after start date.');
@@ -590,6 +604,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
   // ── Record Payment / Adjustment Atomically ──
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isJointView) return;
     const amt = parseFloat(payAmount);
     if (isNaN(amt) || amt === 0) return;
 
@@ -1036,7 +1051,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
                 aria-label="Select Brokerage Bill"
                 value={activeSelectedBill?.id || ''}
                 onChange={(e) => setSelectedBillId(e.target.value)}
-                style={{ padding: '3px 8px', borderRadius: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', fontSize: '12px' }}
+                style={{ padding: '3px 8px', borderRadius: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', fontSize: '12px' }}
               >
                 {billsList.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -1105,7 +1120,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
           gap: '0.75rem',
           marginBottom: '0.85rem',
           paddingBottom: '0.65rem',
-          borderBottom: '1px solid rgba(0, 0, 0, 0.04)',
+          borderBottom: '1px solid #EAEAEF',
         }}
       >
         <div>
@@ -1122,8 +1137,9 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
             Billed Till:
             <input
               type="text"
+              disabled={isJointView}
               value={billedTillDraft}
-              onChange={(e) => setBilledTillDraft(e.target.value)}
+              onChange={(e) => !isJointView && setBilledTillDraft(e.target.value)}
               placeholder="e.g. July 2026"
               style={{
                 width: '105px',
@@ -1135,22 +1151,24 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
                 fontSize: '11px',
               }}
             />
-            <button
-              type="button"
-              onClick={handleSaveBilledTill}
-              style={{
-                padding: '2px 7px',
-                borderRadius: '4px',
-                border: 'none',
-                background: '#2563eb',
-                color: '#fff',
-                fontSize: '10.5px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Save
-            </button>
+            {!isJointView && (
+              <button
+                type="button"
+                onClick={handleSaveBilledTill}
+                style={{
+                  padding: '2px 7px',
+                  borderRadius: '4px',
+                  border: 'none',
+                  background: '#2563eb',
+                  color: '#fff',
+                  fontSize: '10.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Save
+              </button>
+            )}
           </span>
         </div>
       </div>
@@ -1180,6 +1198,77 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
         </div>
       )}
 
+      {isJointView && periodBreakdown && periodBreakdown.length > 0 && (
+        <div
+          style={{
+            background: '#FFFFFF',
+            border: '1px solid rgba(56, 189, 248, 0.3)',
+            borderRadius: '8px',
+            padding: '0.75rem',
+            marginBottom: '0.9rem',
+            overflowX: 'auto',
+          }}
+        >
+          <div style={{ fontSize: '12px', fontWeight: 700, color: '#1D4ED8', marginBottom: '0.5rem' }}>
+            Period-Wise Breakdown — {buyerName}
+          </div>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
+            <thead>
+              <tr style={{ background: '#F5F5F7', color: '#6E6E73' }}>
+                <th style={{ padding: '6px 8px', textAlign: 'left' }}>Period</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Quantity</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Brokerage</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>GST</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Total Payable</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Received Amount</th>
+                <th style={{ padding: '6px 8px', textAlign: 'right' }}>Balance Due</th>
+                <th style={{ padding: '6px 8px', textAlign: 'center' }}>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {periodBreakdown.map((row) => (
+                <tr key={row.cycleId} style={{ borderTop: '1px solid rgba(148,163,184,0.12)' }}>
+                  <td style={{ padding: '6px 8px', fontWeight: 600, color: '#1D1D1F' }}>{row.label}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right' }}>{row.qty.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{row.baseComm.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{row.gstAmt.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700 }}>₹{row.totalPayable.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right', color: '#1D4ED8', fontWeight: 700 }}>₹{row.receivedAmt.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right', color: row.balanceDue > 0 ? '#f87171' : '#34d399', fontWeight: 700 }}>₹{row.balanceDue.toFixed(2)}</td>
+                  <td style={{ padding: '6px 8px', textAlign: 'center', fontWeight: 700, color: row.status === 'Tallied' ? '#34d399' : row.status === 'Partial' ? '#fbbf24' : '#f87171' }}>
+                    {row.status}
+                  </td>
+                </tr>
+              ))}
+              {(() => {
+                const totQty = periodBreakdown.reduce((s, r) => s + r.qty, 0);
+                const totBase = periodBreakdown.reduce((s, r) => s + r.baseComm, 0);
+                const totGst = periodBreakdown.reduce((s, r) => s + r.gstAmt, 0);
+                const totPay = periodBreakdown.reduce((s, r) => s + r.totalPayable, 0);
+                const totRecv = periodBreakdown.reduce((s, r) => s + r.receivedAmt, 0);
+                const totBal = Math.max(0, totPay - totRecv);
+                const totStatus =
+                  totRecv >= totPay - 0.01 && totPay > 0 ? 'Tallied' : totRecv > 0 ? 'Partial' : 'Unpaid';
+                return (
+                  <tr style={{ borderTop: '2px solid rgba(56,189,248,0.4)', background: '#F5F5F7', fontWeight: 800 }}>
+                    <td style={{ padding: '6px 8px', color: '#1D4ED8' }}>Combined Total</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{totQty.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{totBase.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{totGst.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', color: '#B45309' }}>₹{totPay.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', color: '#1D4ED8' }}>₹{totRecv.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', color: totBal > 0 ? '#f87171' : '#34d399' }}>₹{totBal.toFixed(2)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center', color: totStatus === 'Tallied' ? '#34d399' : totStatus === 'Partial' ? '#fbbf24' : '#f87171' }}>
+                      {totStatus}
+                    </td>
+                  </tr>
+                );
+              })()}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {/* 3. LEDGER, BILLING CYCLES AND BILL HISTORY TABS */}
       <div className="liquid-segmented-track" style={{ marginBottom: '0.9rem' }}>
         {(
@@ -1203,29 +1292,53 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
       {/* TAB 1: LEDGER */}
       {activeTab === 'ledger' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
-            <div style={{ background: '#FFFFFF', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(251,191,36,0.25)' }}>
-              <div style={{ fontSize: '11px', color: '#6E6E73' }}>Total Brokerage Billed</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#B45309' }}>₹{overallTotals.totalBilled.toFixed(2)}</div>
-            </div>
-            <div style={{ background: '#FFFFFF', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(16,185,129,0.25)' }}>
-              <div style={{ fontSize: '11px', color: '#6E6E73' }}>Total Payments Received</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#15803D' }}>₹{overallTotals.totalPaid.toFixed(2)}</div>
-            </div>
-            <div style={{ background: '#FFFFFF', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.25)' }}>
-              <div style={{ fontSize: '11px', color: '#6E6E73' }}>Total Outstanding Across Cycles</div>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: overallTotals.outstanding > 0 ? '#f87171' : '#34d399' }}>
-                ₹{overallTotals.outstanding.toFixed(2)}
-              </div>
-            </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.65rem' }}>
+            {(() => {
+              const curPayable = typeof currentCyclePayable === 'number' ? currentCyclePayable : cyclePreviewTotals.totalPayable;
+              const curReceived = typeof currentCycleReceived === 'number' ? currentCycleReceived : 0;
+              const curBalance = Math.max(0, Math.round((curPayable - curReceived) * 100) / 100);
+              const prevCyclesOutstanding = detailState.cycles
+                .filter((c) => c.id !== activeCycle.id)
+                .reduce((sum, c) => sum + Math.max(0, c.outstandingBalance || 0), 0);
+              const prevOutstanding =
+                prevCyclesOutstanding > 0
+                  ? Math.round(prevCyclesOutstanding * 100) / 100
+                  : Math.max(0, Math.round((overallTotals.outstanding - curBalance) * 100) / 100);
+              const overallOut = Math.round((prevOutstanding + curBalance) * 100) / 100;
+
+              return (
+                <>
+                  <div style={{ background: '#FFFFFF', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid #D2D2D7' }}>
+                    <div style={{ fontSize: '11px', color: '#6E6E73' }}>Previous Outstanding</div>
+                    <div style={{ fontSize: '15px', fontWeight: 800, color: prevOutstanding > 0 ? '#fca5a5' : '#34d399' }}>₹{prevOutstanding.toFixed(2)}</div>
+                  </div>
+                  <div style={{ background: '#FFFFFF', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(251,191,36,0.25)' }}>
+                    <div style={{ fontSize: '11px', color: '#6E6E73' }}>Current Period Brokerage</div>
+                    <div style={{ fontSize: '15px', fontWeight: 800, color: '#B45309' }}>₹{curPayable.toFixed(2)}</div>
+                  </div>
+                  <div style={{ background: '#FFFFFF', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(16,185,129,0.25)' }}>
+                    <div style={{ fontSize: '11px', color: '#6E6E73' }}>Current Period Received</div>
+                    <div style={{ fontSize: '15px', fontWeight: 800, color: '#15803D' }}>₹{curReceived.toFixed(2)}</div>
+                  </div>
+                  <div style={{ background: '#FFFFFF', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(56,189,248,0.25)' }}>
+                    <div style={{ fontSize: '11px', color: '#6E6E73' }}>Current Period Balance</div>
+                    <div style={{ fontSize: '15px', fontWeight: 800, color: curBalance > 0 ? '#f87171' : '#34d399' }}>₹{curBalance.toFixed(2)}</div>
+                  </div>
+                  <div style={{ background: '#FFFFFF', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid rgba(248,113,113,0.35)' }}>
+                    <div style={{ fontSize: '11px', color: '#6E6E73' }}>Overall Outstanding</div>
+                    <div style={{ fontSize: '15px', fontWeight: 800, color: overallOut > 0 ? '#f87171' : '#34d399' }}>₹{overallOut.toFixed(2)}</div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-              <input type="date" value={ledgerFromDate} onChange={(e) => setLedgerFromDate(e.target.value)} style={{ padding: '4px 8px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }} />
+              <input type="date" value={ledgerFromDate} onChange={(e) => setLedgerFromDate(e.target.value)} style={{ padding: '4px 8px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7' }} />
               <span style={{ color: '#6E6E73' }}>to</span>
-              <input type="date" value={ledgerToDate} onChange={(e) => setLedgerToDate(e.target.value)} style={{ padding: '4px 8px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }} />
-              <select value={ledgerCycleFilter} onChange={(e) => setLedgerCycleFilter(e.target.value)} style={{ padding: '4px 8px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }}>
+              <input type="date" value={ledgerToDate} onChange={(e) => setLedgerToDate(e.target.value)} style={{ padding: '4px 8px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7' }} />
+              <select value={ledgerCycleFilter} onChange={(e) => setLedgerCycleFilter(e.target.value)} style={{ padding: '4px 8px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7' }}>
                 <option value="all">All Cycles</option>
                 {detailState.cycles.map((c) => (
                   <option key={c.id} value={c.id}>{c.periodLabel}</option>
@@ -1233,9 +1346,11 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
               </select>
             </div>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button type="button" onClick={() => setShowPaymentForm((p) => !p)} style={{ padding: '5px 10px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
-                + Record Payment / Adjustment
-              </button>
+              {!isJointView && (
+                <button type="button" onClick={() => setShowPaymentForm((p) => !p)} style={{ padding: '5px 10px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+                  + Record Payment / Adjustment
+                </button>
+              )}
               <button type="button" onClick={handleExportLedgerPDF} style={{ padding: '5px 10px', borderRadius: '6px', background: '#EAEAEF', color: '#1D1D1F', border: '1px solid #D2D2D7', fontWeight: 600, cursor: 'pointer' }}>
                 PDF
               </button>
@@ -1250,22 +1365,22 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.6rem' }}>
                 <label style={{ fontSize: '11px' }}>
                   Type
-                  <select value={payEntryKind} onChange={(e) => setPayEntryKind(e.target.value as any)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '5px' }}>
+                  <select value={payEntryKind} onChange={(e) => setPayEntryKind(e.target.value as any)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }}>
                     <option value="payment">Payment Received</option>
                     <option value="adjustment">Adjustment / Correction</option>
                   </select>
                 </label>
                 <label style={{ fontSize: '11px' }}>
                   Amount (₹)
-                  <input type="number" step="0.01" required value={payAmount} onChange={(e) => setPayAmount(e.target.value)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '5px' }} />
+                  <input type="number" step="0.01" required value={payAmount} onChange={(e) => setPayAmount(e.target.value)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }} />
                 </label>
                 <label style={{ fontSize: '11px' }}>
                   Actual Payment Date
-                  <input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '5px' }} />
+                  <input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }} />
                 </label>
                 <label style={{ fontSize: '11px' }}>
                   Mode
-                  <select value={payMode} onChange={(e) => setPayMode(e.target.value as any)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '5px' }}>
+                  <select value={payMode} onChange={(e) => setPayMode(e.target.value as any)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }}>
                     <option value="CASH">CASH</option>
                     <option value="CHQEE">CHQEE</option>
                   </select>
@@ -1273,7 +1388,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
                 {payEntryKind === 'payment' && (
                   <label style={{ fontSize: '11px' }}>
                     Allocation
-                    <select value={payStrategy} onChange={(e) => setPayStrategy(e.target.value as any)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '5px' }}>
+                    <select value={payStrategy} onChange={(e) => setPayStrategy(e.target.value as any)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }}>
                       <option value="oldest_first">Oldest Outstanding First</option>
                       <option value="specific">Specific Bill</option>
                       <option value="multiple">Multiple Selected Bills</option>
@@ -1316,7 +1431,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
               )}
 
               <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                <input type="text" placeholder="Remarks..." value={payRemarks} onChange={(e) => setPayRemarks(e.target.value)} style={{ flex: 1, padding: '5px 8px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '5px' }} />
+                <input type="text" placeholder="Remarks..." value={payRemarks} onChange={(e) => setPayRemarks(e.target.value)} style={{ flex: 1, padding: '5px 8px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }} />
                 <button type="submit" style={{ padding: '6px 14px', borderRadius: '6px', background: '#10b981', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>Save</button>
                 <button type="button" onClick={() => setShowPaymentForm(false)} style={{ padding: '6px 12px', borderRadius: '6px', background: '#EAEAEF', color: '#1D1D1F', border: '1px solid #D2D2D7', cursor: 'pointer' }}>Cancel</button>
               </div>
@@ -1332,7 +1447,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
               <thead>
-                <tr style={{ background: '#FFFFFF', color: '#6E6E73', textAlign: 'left', borderBottom: '1px solid #EAEAEF' }}>
+                <tr style={{ background: '#FFFFFF', color: '#6E6E73', textAlign: 'left', borderBottom: '1px solid #D2D2D7' }}>
                   <th style={{ padding: '7px 8px' }}>Date &amp; Time</th>
                   <th style={{ padding: '7px 8px' }}>Particulars</th>
                   <th style={{ padding: '7px 8px' }}>Bill No.</th>
@@ -1349,7 +1464,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
                   </tr>
                 ) : (
                   ledgerSummary.filteredEntries.map((e) => (
-                    <tr key={e.id} style={{ borderBottom: '1px solid rgba(0, 0, 0, 0.04)' }}>
+                    <tr key={e.id} style={{ borderBottom: '1px solid #EAEAEF' }}>
                       <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
                         <div>{e.entryDate}</div>
                         <div style={{ fontSize: '10.5px', color: '#6E6E73' }}>{formatKolkataTimestamp(e.recordedAt)}</div>
@@ -1384,7 +1499,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.5rem', fontSize: '11px' }}>
               <label>
                 Billing Policy
-                <select value={policyType} onChange={(e) => setPolicyType(e.target.value as BillingPolicyType)} style={{ width: '100%', padding: '4px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '4px' }}>
+                <select value={policyType} onChange={(e) => setPolicyType(e.target.value as BillingPolicyType)} style={{ width: '100%', padding: '4px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px' }}>
                   <option value="global_default">Follow Global Default</option>
                   <option value="monthly">Monthly Billing (1m)</option>
                   <option value="bimonthly">Two-Month Billing (2m)</option>
@@ -1400,7 +1515,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
               {policyType === 'custom_recurring' && (
                 <label>
                   Frequency (Months)
-                  <input type="number" min={1} max={36} value={policyFreqMonths} onChange={(e) => setPolicyFreqMonths(Math.max(1, Number(e.target.value) || 1))} style={{ width: '100%', padding: '4px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '4px' }} />
+                  <input type="number" min={1} max={36} value={policyFreqMonths} onChange={(e) => setPolicyFreqMonths(Math.max(1, Number(e.target.value) || 1))} style={{ width: '100%', padding: '4px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px' }} />
                 </label>
               )}
 
@@ -1408,13 +1523,13 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
                 <>
                   <label>
                     Recurring Start Month
-                    <select value={policyAnchorMonth} onChange={(e) => setPolicyAnchorMonth(Number(e.target.value))} style={{ width: '100%', padding: '4px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '4px' }}>
+                    <select value={policyAnchorMonth} onChange={(e) => setPolicyAnchorMonth(Number(e.target.value))} style={{ width: '100%', padding: '4px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px' }}>
                       {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
                     </select>
                   </label>
                   <label>
                     Recurring Start Year
-                    <input type="number" min={2020} max={2035} value={policyAnchorYear} onChange={(e) => setPolicyAnchorYear(Number(e.target.value) || 2026)} style={{ width: '100%', padding: '4px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '4px' }} />
+                    <input type="number" min={2020} max={2035} value={policyAnchorYear} onChange={(e) => setPolicyAnchorYear(Number(e.target.value) || 2026)} style={{ width: '100%', padding: '4px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px' }} />
                   </label>
                 </>
               )}
@@ -1422,48 +1537,54 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
               <label>
                 Billed Till (Independent)
                 <div style={{ display: 'flex', gap: '4px' }}>
-                  <input type="text" value={billedTillDraft} onChange={(e) => setBilledTillDraft(e.target.value)} placeholder="e.g. July 2026" style={{ flex: 1, padding: '4px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '4px' }} />
+                  <input type="text" value={billedTillDraft} onChange={(e) => setBilledTillDraft(e.target.value)} placeholder="e.g. July 2026" style={{ flex: 1, padding: '4px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px' }} />
                   <button type="button" onClick={handleSaveBilledTill} style={{ padding: '4px 8px', background: '#EAEAEF', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px', cursor: 'pointer' }}>Save</button>
                 </div>
               </label>
             </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center', fontSize: '11px', borderTop: '1px solid rgba(0, 0, 0, 0.04)', paddingTop: '0.45rem' }}>
-              <span style={{ color: activeOverride ? '#fbbf24' : '#6E6E73' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center', fontSize: '11px', borderTop: '1px solid #EAEAEF', paddingTop: '0.45rem' }}>
+              <span style={{ color: activeOverride ? '#fbbf24' : '#94a3b8' }}>
                 One-Time Override: {activeOverride ? `${formatMonthYearShort(activeOverride.fromMonth, activeOverride.fromYear)} – ${formatMonthYearShort(activeOverride.toMonth, activeOverride.toYear)} (Active)` : 'None'}
               </span>
-              <select value={ovFromMonth} onChange={(e) => setOvFromMonth(Number(e.target.value))} style={{ padding: '3px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '4px' }}>
+              <select value={ovFromMonth} onChange={(e) => setOvFromMonth(Number(e.target.value))} style={{ padding: '3px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px' }}>
                 {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m.slice(0, 3)}</option>)}
               </select>
-              <input type="number" value={ovFromYear} onChange={(e) => setOvFromYear(Number(e.target.value) || 2026)} style={{ width: '58px', padding: '3px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '4px' }} />
+              <input type="number" value={ovFromYear} onChange={(e) => setOvFromYear(Number(e.target.value) || 2026)} style={{ width: '58px', padding: '3px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px' }} />
               <span>to</span>
-              <select value={ovToMonth} onChange={(e) => setOvToMonth(Number(e.target.value))} style={{ padding: '3px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '4px' }}>
+              <select value={ovToMonth} onChange={(e) => setOvToMonth(Number(e.target.value))} style={{ padding: '3px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px' }}>
                 {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m.slice(0, 3)}</option>)}
               </select>
-              <input type="number" value={ovToYear} onChange={(e) => setOvToYear(Number(e.target.value) || 2026)} style={{ width: '58px', padding: '3px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '4px' }} />
+              <input type="number" value={ovToYear} onChange={(e) => setOvToYear(Number(e.target.value) || 2026)} style={{ width: '58px', padding: '3px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px' }} />
 
-              <button type="button" onClick={handleSaveBillingPolicy} className="liquid-btn-primary liquid-btn-compact">
-                Save Billing Policy
-              </button>
-              <button type="button" onClick={handleApplyOneTimeOverride} className="liquid-btn-secondary liquid-btn-compact">
-                Apply One-Time Override
-              </button>
-              {activeOverride && (
-                <button type="button" onClick={handleRemoveOverride} className="liquid-btn-danger liquid-btn-compact">
-                  Remove Override
-                </button>
+              {!isJointView && (
+                <>
+                  <button type="button" onClick={handleSaveBillingPolicy} className="liquid-btn-primary liquid-btn-compact">
+                    Save Billing Policy
+                  </button>
+                  <button type="button" onClick={handleApplyOneTimeOverride} className="liquid-btn-secondary liquid-btn-compact">
+                    Apply One-Time Override
+                  </button>
+                  {activeOverride && (
+                    <button type="button" onClick={handleRemoveOverride} className="liquid-btn-danger liquid-btn-compact">
+                      Remove Override
+                    </button>
+                  )}
+                  <button type="button" onClick={handleResetBuyerToGlobalDefault} className="liquid-btn-secondary liquid-btn-compact">
+                    Reset to Global Default
+                  </button>
+                </>
               )}
-              <button type="button" onClick={handleResetBuyerToGlobalDefault} className="liquid-btn-secondary liquid-btn-compact">
-                Reset to Global Default
-              </button>
             </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ color: '#6E6E73' }}>Independent billing periods for <strong>{buyerName}</strong></span>
-            <button type="button" onClick={() => setShowCreateCycleForm((p) => !p)} style={{ padding: '5px 12px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
-              + Create Billing Cycle
-            </button>
+            {!isJointView && (
+              <button type="button" onClick={() => setShowCreateCycleForm((p) => !p)} style={{ padding: '5px 12px', borderRadius: '6px', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>
+                + Create Billing Cycle
+              </button>
+            )}
           </div>
 
           {showCreateCycleForm && (
@@ -1471,7 +1592,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '0.6rem' }}>
                 <label style={{ fontSize: '11px' }}>
                   Frequency
-                  <select value={freq} onChange={(e) => handleFrequencyChange(e.target.value as BuyerBillingFrequency)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '5px' }}>
+                  <select value={freq} onChange={(e) => handleFrequencyChange(e.target.value as BuyerBillingFrequency)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }}>
                     <option value="monthly">Monthly</option>
                     <option value="bimonthly">Every 2 Months</option>
                     <option value="quarterly">Quarterly (3 Months)</option>
@@ -1483,19 +1604,19 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
                 </label>
                 <label style={{ fontSize: '11px' }}>
                   Start Date
-                  <input type="date" value={cycleStartDate} onChange={(e) => handleStartDateChange(e.target.value)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '5px' }} />
+                  <input type="date" value={cycleStartDate} onChange={(e) => handleStartDateChange(e.target.value)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }} />
                 </label>
                 <label style={{ fontSize: '11px' }}>
                   End Date
-                  <input type="date" value={cycleEndDate} onChange={(e) => { setFreq('custom'); setCycleEndDate(e.target.value); }} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '5px' }} />
+                  <input type="date" value={cycleEndDate} onChange={(e) => { setFreq('custom'); setCycleEndDate(e.target.value); }} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }} />
                 </label>
                 <label style={{ fontSize: '11px' }}>
                   Bill No (optional)
-                  <input type="number" placeholder="Auto" value={cycleBillNo} onChange={(e) => setCycleBillNo(e.target.value)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '5px' }} />
+                  <input type="number" placeholder="Auto" value={cycleBillNo} onChange={(e) => setCycleBillNo(e.target.value)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }} />
                 </label>
                 <label style={{ fontSize: '11px' }}>
                   Bill Date
-                  <input type="date" value={cycleBillDate} onChange={(e) => setCycleBillDate(e.target.value)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF', borderRadius: '5px' }} />
+                  <input type="date" value={cycleBillDate} onChange={(e) => setCycleBillDate(e.target.value)} style={{ width: '100%', padding: '5px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }} />
                 </label>
                 <label style={{ fontSize: '11px', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '14px' }}>
                   <input type="checkbox" checked={cycleIsGst} onChange={(e) => setCycleIsGst(e.target.checked)} />
@@ -1517,7 +1638,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
               <thead>
-                <tr style={{ background: '#FFFFFF', color: '#6E6E73', textAlign: 'left', borderBottom: '1px solid #EAEAEF' }}>
+                <tr style={{ background: '#FFFFFF', color: '#6E6E73', textAlign: 'left', borderBottom: '1px solid #D2D2D7' }}>
                   <th style={{ padding: '7px 8px' }}>Period</th>
                   <th style={{ padding: '7px 8px' }}>Bill No.</th>
                   <th style={{ padding: '7px 8px', textAlign: 'right' }}>Brokerage</th>
@@ -1534,7 +1655,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
                   </tr>
                 ) : (
                   detailState.cycles.map((c) => (
-                    <tr key={c.id} style={{ borderBottom: '1px solid rgba(0, 0, 0, 0.04)' }}>
+                    <tr key={c.id} style={{ borderBottom: '1px solid #EAEAEF' }}>
                       <td style={{ padding: '6px 8px' }}>{c.periodLabel}</td>
                       <td style={{ padding: '6px 8px' }}>{c.billNo ?? '-'}</td>
                       <td style={{ padding: '6px 8px', textAlign: 'right' }}>₹{c.totalPayable.toFixed(2)}</td>
@@ -1556,7 +1677,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
             <thead>
-              <tr style={{ background: '#FFFFFF', color: '#6E6E73', textAlign: 'left', borderBottom: '1px solid #EAEAEF' }}>
+              <tr style={{ background: '#FFFFFF', color: '#6E6E73', textAlign: 'left', borderBottom: '1px solid #D2D2D7' }}>
                 <th style={{ padding: '7px 8px' }}>Bill No.</th>
                 <th style={{ padding: '7px 8px' }}>Bill Date</th>
                 <th style={{ padding: '7px 8px' }}>Billing Period</th>
@@ -1579,7 +1700,7 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
                   const outstanding = linkedCycle ? linkedCycle.outstandingBalance : bill.totalAfterGst;
                   const payStatus = linkedCycle ? linkedCycle.paymentStatus : 'Unpaid';
                   return (
-                    <tr key={bill.id} style={{ borderBottom: '1px solid rgba(0, 0, 0, 0.04)' }}>
+                    <tr key={bill.id} style={{ borderBottom: '1px solid #EAEAEF' }}>
                       <td style={{ padding: '6px 8px', fontWeight: 700 }}>{bill.billNo}</td>
                       <td style={{ padding: '6px 8px' }}>{bill.billDate}</td>
                       <td style={{ padding: '6px 8px' }}>{bill.periodOfBilling}</td>
@@ -1604,39 +1725,36 @@ export const BuyerDetailPanel: React.FC<BuyerDetailPanelProps> = ({
         </div>
       )}
 
-      {/* In-Page PDF Preview Modal */}
-      {previewPdfUrl && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1300,
-            background: 'rgba(29, 29, 31, 0.30)',
-            display: 'flex',
-            flexDirection: 'column',
-            padding: '1rem',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', color: '#1D1D1F' }}>
-            <strong>{previewTitle}</strong>
-            <button
-              type="button"
-              onClick={() => {
-                URL.revokeObjectURL(previewPdfUrl);
-                setPreviewPdfUrl(null);
-              }}
-              style={{ padding: '6px 14px', borderRadius: '6px', background: '#dc2626', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}
-            >
-              Close Preview
-            </button>
-          </div>
+      <PortalModal
+        isOpen={Boolean(previewPdfUrl)}
+        onClose={() => {
+          if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl);
+          setPreviewPdfUrl(null);
+        }}
+        title={previewTitle || 'PDF Preview'}
+        maxWidth="95vw"
+        borderColor="rgba(59, 130, 246, 0.45)"
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl);
+              setPreviewPdfUrl(null);
+            }}
+            className="liquid-btn-danger liquid-btn-compact"
+          >
+            Close Preview
+          </button>
+        }
+      >
+        {previewPdfUrl && (
           <iframe
             src={previewPdfUrl}
             title={previewTitle}
-            style={{ flex: 1, width: '100%', border: '1px solid #EAEAEF', borderRadius: '8px', background: '#fff' }}
+            style={{ width: '100%', height: '72vh', border: '1px solid #D2D2D7', borderRadius: '8px', background: '#fff' }}
           />
-        </div>
-      )}
+        )}
+      </PortalModal>
     </div>
   );
 };
