@@ -60,7 +60,7 @@
 }
 
 html {
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
 }
 
 body {
@@ -396,8 +396,7 @@ body {
 
 /* Utility Classes */
 .glassmorphism {
-  background: rgba(30, 41, 59, 0.7);
-  backdrop-filter: blur(20px);
+  background: rgba(24, 24, 29, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -438,38 +437,34 @@ input[type="number"] {
   --motion-modal: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Glass Panels & Modals (with opaque-compatible base fallback) */
+/* Glass Panels & Modals (high-performance layered dark glass without per-panel blur lag) */
 .liquid-glass-panel {
   background: #151518;
-  background: var(--glass-bg-base);
+  background: rgba(21, 21, 24, 0.94);
   border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--glass-shadow);
-  backdrop-filter: blur(14px) saturate(130%);
-  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  box-shadow: var(--glass-highlight), 0 12px 28px -10px rgba(0, 0, 0, 0.65);
 }
 
 .liquid-glass-modal {
   background: #1c1c20;
-  background: var(--glass-bg-elevated);
+  background: rgba(26, 26, 31, 0.96);
   border: 1px solid var(--glass-border-strong);
-  box-shadow: var(--glass-highlight), 0 24px 60px -12px rgba(0, 0, 0, 0.86);
-  backdrop-filter: blur(18px) saturate(135%);
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  box-shadow: var(--glass-highlight), 0 24px 56px -12px rgba(0, 0, 0, 0.85);
 }
 
 .liquid-glass-backdrop {
   background: rgba(2, 6, 23, 0.78);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  animation: liquidBackdropFade 220ms var(--motion-modal) both;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: liquidBackdropFade 180ms var(--motion-modal) both;
 }
 
 .liquid-card {
-  transition: transform 240ms var(--motion-standard), border-color 240ms var(--motion-standard), background-color 240ms var(--motion-standard);
+  transition: transform 160ms var(--motion-standard), border-color 160ms var(--motion-standard);
 }
 
 .liquid-card:hover {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   border-color: var(--glass-border-strong);
 }
 
@@ -562,14 +557,11 @@ input[type="number"] {
   cursor: pointer;
   user-select: none;
   overflow: hidden;
-  backdrop-filter: blur(12px) saturate(160%);
-  -webkit-backdrop-filter: blur(12px) saturate(160%);
   transition:
-    transform 180ms var(--motion-standard),
-    background-color 180ms var(--motion-standard),
-    border-color 180ms var(--motion-standard),
-    box-shadow 180ms var(--motion-standard),
-    filter 180ms var(--motion-standard);
+    transform 150ms var(--motion-standard),
+    background-color 150ms var(--motion-standard),
+    border-color 150ms var(--motion-standard),
+    box-shadow 150ms var(--motion-standard);
 }
 
 /* Primary Tejas Canvassing Signature Red Liquid Glass Capsule */
@@ -599,10 +591,10 @@ input[type="number"] {
 
 .liquid-btn-primary:hover:not(:disabled) {
   transform: translateY(-1px);
-  filter: brightness(1.07);
+  background: linear-gradient(180deg, #FF2D3A 0%, #EE0A1C 48%, #B4000F 100%);
   box-shadow:
     inset 0 1px 0.5px rgba(255, 255, 255, 0.52),
-    0 8px 22px -2px rgba(230, 0, 18, 0.58),
+    0 8px 20px -2px rgba(230, 0, 18, 0.52),
     0 2px 4px rgba(0, 0, 0, 0.4);
 }
 

@@ -1543,16 +1543,16 @@ export const CollectionStatus: React.FC<Props> = ({
 
       {/* ⚡ OPTIMIZED TABLE CONTAINER WITH DENSE ROW PADDING */}
       <div style={{
-        background: 'linear-gradient(145deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95))',
-        backdropFilter: 'blur(16px)',
+        background: 'linear-gradient(145deg, rgba(24, 28, 38, 0.96), rgba(15, 20, 30, 0.98))',
         border: '1px solid rgba(255, 255, 255, 0.12)',
         borderRadius: '14px',
         overflow: 'hidden',
-        boxShadow: '0 8px 30px rgba(0, 0, 0, 0.3)'
+        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.3)',
+        contain: 'layout style'
       }}>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 10, backdropFilter: 'blur(10px)' }}>
+            <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
               <tr style={{
                 background: 'linear-gradient(180deg, #1e293b 0%, #0f172a 100%)',
                 color: '#f8fafc',

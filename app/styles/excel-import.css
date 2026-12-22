@@ -52,8 +52,7 @@
   margin-bottom: 2rem;
   box-shadow: var(--shadow-lg);
   border: 1px solid rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(10px);
-  transition: all var(--transition-normal);
+  transition: border-color var(--transition-fast);
   position: relative;
   overflow: hidden;
 }
@@ -191,7 +190,6 @@
   text-align: center;
   font-weight: 500;
   box-shadow: var(--shadow);
-  backdrop-filter: blur(10px);
   display: flex;
   align-items: center;
   justify-content: center;

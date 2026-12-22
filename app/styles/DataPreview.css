@@ -1,15 +1,13 @@
 /* DataPreview.css - Modern Dark Theme Styling */
 
 .data-preview {
-  background: rgba(30, 41, 59, 0.7);
+  background: rgba(21, 21, 24, 0.94);
   border-radius: 16px;
   padding: 2rem;
-  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
   color: #f1f5f9;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(16px);
   margin-bottom: 2rem;
-  animation: fadeIn 0.4s ease-out;
 }
 
 .preview-header {

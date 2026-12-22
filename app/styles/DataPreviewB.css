@@ -1,15 +1,13 @@
 /* Enhanced DataPreview Styles for Buyer Side View */
 
 .data-preview {
-  background: rgba(30, 41, 59, 0.75);
+  background: rgba(21, 21, 24, 0.94);
   border-radius: 16px;
   padding: 2rem;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
   color: #f1f5f9;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(16px);
   margin-bottom: 2rem;
-  animation: fadeIn 0.4s ease-out;
 }
 
 .preview-header {

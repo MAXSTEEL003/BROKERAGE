@@ -2,9 +2,9 @@
 html, body {
   background-color: #080808;
   background-image:
-    radial-gradient(920px 520px at 8% -4%, rgba(230, 0, 18, 0.12), transparent 60%),
-    radial-gradient(760px 460px at 94% 98%, rgba(165, 0, 13, 0.08), transparent 58%);
-  background-attachment: fixed;
+    radial-gradient(920px 520px at 8% -4%, rgba(230, 0, 18, 0.11), transparent 60%),
+    radial-gradient(760px 460px at 94% 98%, rgba(165, 0, 13, 0.07), transparent 58%);
+  background-repeat: no-repeat;
   color: #F5F5F7;
   margin: 0;
   padding: 0;
@@ -32,11 +32,10 @@ html, body {
   gap: 1rem;
   padding: 1.1rem;
   border-radius: 18px;
-  background: rgba(21, 21, 24, 0.88);
+  background: rgba(21, 21, 24, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 20px 44px -12px rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(18px) saturate(135%);
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 18px 40px -12px rgba(0, 0, 0, 0.72);
+  transform: translateZ(0);
 }
 
 .workspace-brand {
@@ -120,11 +119,9 @@ html, body {
   gap: 0.75rem;
   padding: 0.85rem 1.2rem;
   border-radius: 16px;
-  background: rgba(21, 21, 24, 0.84);
+  background: rgba(21, 21, 24, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 30px -12px rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(16px) saturate(135%);
-  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 28px -12px rgba(0, 0, 0, 0.58);
 }
 
 /* ========== Calculator Desktop Split Panel ========== */
@@ -149,13 +146,11 @@ html, body {
 }
 
 .glass-section-card {
-  background: rgba(21, 21, 24, 0.84);
+  background: rgba(21, 21, 24, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 14px;
   padding: 0.9rem 1rem;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 16px 36px -12px rgba(0, 0, 0, 0.68);
-  backdrop-filter: blur(14px) saturate(135%);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 32px -12px rgba(0, 0, 0, 0.65);
 }
 
 .glass-section-title {
@@ -197,13 +192,12 @@ html, body {
 
 /* ========== Card ========== */
 .card {
-  background: rgba(16, 22, 34, 0.8);
+  background: rgba(21, 21, 24, 0.94);
   padding: 1.35rem;
   border-radius: 16px;
   margin-bottom: 1.25rem;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 16px 36px -12px rgba(2, 6, 23, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 32px -12px rgba(0, 0, 0, 0.65);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(14px);
   position: relative;
 }
 
@@ -259,15 +253,13 @@ html, body {
 
 /* ========== Filter Controls ========== */
 .filter-controls {
-  background: rgba(21, 21, 24, 0.84);
+  background: rgba(21, 21, 24, 0.94);
   padding: 1.15rem 1.25rem;
   border-radius: 16px;
   margin-top: 0;
   margin-bottom: 0;
   border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 16px 36px -12px rgba(0, 0, 0, 0.68);
-  backdrop-filter: blur(14px) saturate(135%);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 14px 32px -12px rgba(0, 0, 0, 0.65);
 }
 
 .filter-controls .form-row {
@@ -520,12 +512,10 @@ html, body {
   box-shadow:
     inset 0 1px 0.5px rgba(255, 255, 255, 0.18),
     0 2px 6px rgba(0, 0, 0, 0.25);
-  backdrop-filter: blur(12px) saturate(150%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
   transition:
-    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .filter-controls select,

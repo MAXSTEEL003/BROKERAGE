@@ -88,7 +88,14 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    const onScrollOrResize = () => updatePosition();
+    let rafId = 0;
+    const onScrollOrResize = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        updatePosition();
+      });
+    };
 
     document.addEventListener('mousedown', onDocMouseDown);
     document.addEventListener('keydown', onKeyDown);
@@ -100,6 +107,7 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
     }
 
     return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
       document.removeEventListener('mousedown', onDocMouseDown);
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('scroll', onScrollOrResize, true);
@@ -124,11 +132,9 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
               zIndex: 9999,
               borderRadius: '16px',
               padding: '6px',
-              background: 'rgba(16, 22, 36, 0.94)',
+              background: 'rgba(18, 22, 32, 0.98)',
               border: '1px solid rgba(255, 255, 255, 0.2)',
-              boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 50px -8px rgba(0, 0, 0, 0.85)',
-              backdropFilter: 'blur(24px) saturate(170%)',
-              WebkitBackdropFilter: 'blur(24px) saturate(170%)',
+              boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 20px 44px -8px rgba(0, 0, 0, 0.85)',
             }}
           >
             {showSearch && (
@@ -236,8 +242,6 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
           boxShadow: open
             ? '0 0 0 3px rgba(230, 0, 18, 0.22), inset 0 1px 0.5px rgba(255, 255, 255, 0.24)'
             : 'inset 0 1px 0.5px rgba(255, 255, 255, 0.18), 0 2px 6px rgba(0, 0, 0, 0.25)',
-          backdropFilter: 'blur(12px) saturate(150%)',
-          WebkitBackdropFilter: 'blur(12px) saturate(150%)',
           fontSize: '12.5px',
           fontWeight: 500,
           fontFamily: "'Source Sans 3', 'Source Sans Pro', -apple-system, BlinkMacSystemFont, sans-serif",
