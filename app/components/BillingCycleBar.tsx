@@ -157,7 +157,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem' }}>
           <label
             htmlFor="billing-cycle-select"
-            style={{ fontSize: '12px', fontWeight: 700, color: '#FF3B30', textTransform: 'uppercase', letterSpacing: '0.04em' }}
+            style={{ fontSize: '12px', fontWeight: 700, color: '#E60012', textTransform: 'uppercase', letterSpacing: '0.04em' }}
           >
             Billing Cycle:
           </label>
@@ -177,9 +177,9 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
 
           <span
             style={{
-              background: 'rgba(16, 185, 129, 0.15)',
-              border: '1px solid rgba(16, 185, 129, 0.4)',
-              color: '#34d399',
+              background: '#ECFDF5',
+              border: '1px solid #BBF7D0',
+              color: '#15803D',
               padding: '4px 10px',
               borderRadius: '999px',
               fontSize: '12px',
@@ -214,9 +214,9 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
               type="button"
               onClick={handleRunDryRun}
               style={{
-                background: 'rgba(217, 119, 6, 0.18)',
-                color: '#fbbf24',
-                border: '1px solid rgba(251, 191, 36, 0.4)',
+                background: '#FFFBEB',
+                color: '#B45309',
+                border: '1px solid #FDE68A',
                 borderRadius: '6px',
                 padding: '6px 12px',
                 fontSize: '12px',
@@ -233,19 +233,19 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
       {showHistory && (
         <div
           style={{
-            background: 'rgba(15, 23, 42, 0.85)',
-            border: '1px solid rgba(148, 163, 184, 0.25)',
+            background: '#F5F5F7',
+            border: '1px solid #D2D2D7',
             borderRadius: '8px',
             padding: '0.75rem',
             fontSize: '12px',
-            color: '#cbd5e1',
+            color: '#52525B',
           }}
         >
-          <div style={{ fontWeight: 700, marginBottom: '0.4rem', color: '#f8fafc' }}>
+          <div style={{ fontWeight: 700, marginBottom: '0.4rem', color: '#1D1D1F' }}>
             Import History — {activeCycle.name}
           </div>
           {importHistory.length === 0 ? (
-            <div style={{ color: '#94a3b8' }}>No Excel files imported into this cycle yet.</div>
+            <div style={{ color: '#6E6E73' }}>No Excel files imported into this cycle yet.</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               {importHistory.map((batch) => (
@@ -256,16 +256,16 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                     flexDirection: 'column',
                     gap: '0.35rem',
                     padding: '8px 10px',
-                    background: 'rgba(30, 41, 59, 0.7)',
+                    background: '#FFFFFF',
                     borderRadius: '6px',
-                    border: '1px solid rgba(148, 163, 184, 0.2)',
+                    border: '1px solid #D2D2D7',
                   }}
                 >
                   <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
                     <div>
                       <strong>{batch.fileName}</strong> ({batch.sheetNames.join(', ')}) ·{' '}
-                      <span style={{ color: '#93c5fd', fontWeight: 700 }}>v{batch.version || 1}</span> ·{' '}
-                      <span style={{ color: '#34d399' }}>{batch.uploadPeriod || activeCycle.periodLabel}</span> ·{' '}
+                      <span style={{ color: '#1D4ED8', fontWeight: 700 }}>v{batch.version || 1}</span> ·{' '}
+                      <span style={{ color: '#15803D' }}>{batch.uploadPeriod || activeCycle.periodLabel}</span> ·{' '}
                       <span>{batch.transactionCount ?? batch.importedRowCount} txns</span>
                     </div>
                     {onStartReupload && (
@@ -287,7 +287,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                       </button>
                     )}
                   </div>
-                  <div style={{ fontSize: '11px', color: '#94a3b8', display: 'flex', flexWrap: 'wrap', gap: '0.85rem' }}>
+                  <div style={{ fontSize: '11px', color: '#6E6E73', display: 'flex', flexWrap: 'wrap', gap: '0.85rem' }}>
                     <span>Uploaded: {formatKolkataTimestamp(batch.importedAt)}</span>
                     <span>Last Updated: {formatKolkataTimestamp(batch.lastUpdatedAt || batch.importedAt)}</span>
                     {batch.dateFilter && (
@@ -303,12 +303,12 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                     <span>Skipped Dupes: {batch.duplicateSkippedCount} | Out-of-Period: {batch.outOfPeriodCount} | Invalid Dates: {batch.invalidDateCount}</span>
                   </div>
                   {batch.versions && batch.versions.length > 1 && (
-                    <div style={{ marginTop: '4px', paddingTop: '4px', borderTop: '1px solid rgba(255,255,255,0.08)', fontSize: '11px' }}>
-                      <strong style={{ color: '#cbd5e1' }}>Version History:</strong>
+                    <div style={{ marginTop: '4px', paddingTop: '4px', borderTop: '1px solid rgba(0, 0, 0, 0.04)', fontSize: '11px' }}>
+                      <strong style={{ color: '#52525B' }}>Version History:</strong>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '3px' }}>
                         {batch.versions.map((v) => (
                           <div key={v.version} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                            <span style={{ color: '#94a3b8' }}>
+                            <span style={{ color: '#6E6E73' }}>
                               v{v.version} ({v.fileName}) · {formatKolkataTimestamp(v.reuploadedAt)} · +{v.addedCount} / ~{v.modifiedCount} / -{v.missingCount} / ?{v.ambiguousCount}
                               {v.affectedBillRefs.length > 0 ? ` · Affected Bills: ${v.affectedBillRefs.map((b) => `#${b.billNo}`).join(', ')}` : ''}
                             </span>
@@ -319,9 +319,9 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                                 style={{
                                   padding: '2px 8px',
                                   borderRadius: '4px',
-                                  background: '#334155',
-                                  color: '#e2e8f0',
-                                  border: '1px solid rgba(148,163,184,0.35)',
+                                  background: '#EAEAEF',
+                                  color: '#1D1D1F',
+                                  border: '1px solid #D2D2D7',
                                   fontSize: '10.5px',
                                   cursor: 'pointer',
                                 }}
@@ -347,7 +347,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
             position: 'fixed',
             inset: 0,
             zIndex: 1200,
-            background: 'rgba(2, 6, 23, 0.75)',
+            background: 'rgba(29, 29, 31, 0.30)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -357,13 +357,13 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
           <form
             onSubmit={handleCreateSubmit}
             style={{
-              background: '#1e293b',
+              background: '#FFFFFF',
               border: '1px solid rgba(59, 130, 246, 0.45)',
               borderRadius: '12px',
               padding: '1.25rem',
               width: '100%',
               maxWidth: '440px',
-              color: '#f8fafc',
+              color: '#1D1D1F',
               display: 'flex',
               flexDirection: 'column',
               gap: '0.85rem',
@@ -378,7 +378,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="e.g. January – March 2027"
-                style={{ padding: '7px 10px', borderRadius: '6px', background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' }}
+                style={{ padding: '7px 10px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }}
               />
             </label>
 
@@ -388,7 +388,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                 <select
                   value={startMonth}
                   onChange={(e) => setStartMonth(Number(e.target.value))}
-                  style={{ padding: '7px', borderRadius: '6px', background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' }}
+                  style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }}
                 >
                   {MONTH_NAMES.map((m, i) => (
                     <option key={m} value={i + 1}>{m}</option>
@@ -401,7 +401,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                 <select
                   value={startYear}
                   onChange={(e) => setStartYear(Number(e.target.value))}
-                  style={{ padding: '7px', borderRadius: '6px', background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' }}
+                  style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }}
                 >
                   {years.map((y) => (
                     <option key={y} value={y}>{y}</option>
@@ -414,7 +414,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                 <select
                   value={endMonth}
                   onChange={(e) => setEndMonth(Number(e.target.value))}
-                  style={{ padding: '7px', borderRadius: '6px', background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' }}
+                  style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }}
                 >
                   {MONTH_NAMES.map((m, i) => (
                     <option key={m} value={i + 1}>{m}</option>
@@ -427,7 +427,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
                 <select
                   value={endYear}
                   onChange={(e) => setEndYear(Number(e.target.value))}
-                  style={{ padding: '7px', borderRadius: '6px', background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' }}
+                  style={{ padding: '7px', borderRadius: '6px', background: '#F5F5F7', color: '#1D1D1F', border: '1px solid #EAEAEF' }}
                 >
                   {years.map((y) => (
                     <option key={y} value={y}>{y}</option>
@@ -436,19 +436,19 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
               </label>
             </div>
 
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+            <div style={{ fontSize: '12px', color: '#6E6E73' }}>
               Permanent Cycle ID: <code>{createBillingCycleId(startYear, startMonth, endYear, endMonth)}</code>
             </div>
 
             {createError && (
-              <div style={{ color: '#f87171', fontSize: '12px', fontWeight: 600 }}>{createError}</div>
+              <div style={{ color: '#B91C1C', fontSize: '12px', fontWeight: 600 }}>{createError}</div>
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.25rem' }}>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                style={{ padding: '7px 14px', borderRadius: '6px', background: '#334155', color: '#f8fafc', border: 'none', cursor: 'pointer' }}
+                style={{ padding: '7px 14px', borderRadius: '6px', background: '#EAEAEF', color: '#1D1D1F', border: '1px solid #D2D2D7', cursor: 'pointer' }}
               >
                 Cancel
               </button>
@@ -469,7 +469,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
             position: 'fixed',
             inset: 0,
             zIndex: 1200,
-            background: 'rgba(2, 6, 23, 0.75)',
+            background: 'rgba(29, 29, 31, 0.30)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -478,13 +478,13 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
         >
           <div
             style={{
-              background: '#1e293b',
+              background: '#FFFFFF',
               border: '1px solid rgba(251, 191, 36, 0.45)',
               borderRadius: '12px',
               padding: '1.25rem',
               width: '100%',
               maxWidth: '540px',
-              color: '#f8fafc',
+              color: '#1D1D1F',
               display: 'flex',
               flexDirection: 'column',
               gap: '0.75rem',
@@ -496,7 +496,7 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
             </h3>
             {migrationLoading && <div>Checking Firestore legacy records...</div>}
             {migrationReport && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', background: '#0f172a', padding: '0.75rem', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', background: '#F5F5F7', padding: '0.75rem', borderRadius: '8px' }}>
                 <div>Target Cycle: <strong>{migrationReport.targetCycleId}</strong></div>
                 <div>Legacy Document Exists: <strong>{migrationReport.legacyDocExists ? 'Yes' : 'No'}</strong></div>
                 <div>Source Unique Buyers: <strong>{migrationReport.sourceCounts.uniqueBuyers}</strong></div>
@@ -508,13 +508,13 @@ export const BillingCycleBar: React.FC<BillingCycleBarProps> = ({
               </div>
             )}
             {migrationStatusMsg && (
-              <div style={{ color: '#34d399', fontWeight: 600 }}>{migrationStatusMsg}</div>
+              <div style={{ color: '#15803D', fontWeight: 600 }}>{migrationStatusMsg}</div>
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
               <button
                 type="button"
                 onClick={() => setShowMigrationModal(false)}
-                style={{ padding: '7px 14px', borderRadius: '6px', background: '#334155', color: '#f8fafc', border: 'none', cursor: 'pointer' }}
+                style={{ padding: '7px 14px', borderRadius: '6px', background: '#EAEAEF', color: '#1D1D1F', border: '1px solid #D2D2D7', cursor: 'pointer' }}
               >
                 Close
               </button>

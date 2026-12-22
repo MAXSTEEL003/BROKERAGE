@@ -41,9 +41,9 @@ export const TejasLogo: React.FC<TejasLogoProps> = ({
           width: `${dim}px`,
           height: `${dim}px`,
           borderRadius: `${radius}px`,
-          background: 'linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(240, 240, 244, 0.92) 100%)',
-          border: '1px solid rgba(255, 255, 255, 0.55)',
-          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px -4px rgba(230, 0, 18, 0.28), 0 2px 6px rgba(0, 0, 0, 0.45)',
+          background: '#FFFFFF',
+          border: '1px solid #D2D2D7',
+          boxShadow: '0 1px 2px rgba(0, 0, 0, 0.06)',
           padding: `${Math.max(4, Math.round(dim * 0.12))}px`,
           display: 'flex',
           alignItems: 'center',
@@ -70,7 +70,7 @@ export const TejasLogo: React.FC<TejasLogoProps> = ({
               fontSize: size === 'xl' ? '1.35rem' : size === 'lg' ? '1.12rem' : '0.95rem',
               fontWeight: 800,
               letterSpacing: '0.06em',
-              color: '#F5F5F7',
+              color: '#1D1D1F',
               lineHeight: 1.15,
             }}
           >
@@ -81,7 +81,7 @@ export const TejasLogo: React.FC<TejasLogoProps> = ({
               style={{
                 fontSize: size === 'xl' ? '12px' : '10.5px',
                 fontWeight: 600,
-                color: '#A1A1AA',
+                color: '#6E6E73',
                 letterSpacing: '0.05em',
                 textTransform: 'uppercase',
                 marginTop: '2px',

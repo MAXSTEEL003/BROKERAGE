@@ -130,11 +130,11 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
               width: 'max-content',
               maxWidth: '380px',
               zIndex: 9999,
-              borderRadius: '16px',
-              padding: '6px',
-              background: 'rgba(18, 22, 32, 0.98)',
-              border: '1px solid rgba(255, 255, 255, 0.2)',
-              boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 20px 44px -8px rgba(0, 0, 0, 0.85)',
+              borderRadius: '10px',
+              padding: '5px',
+              background: '#FFFFFF',
+              border: '1px solid rgba(0, 0, 0, 0.12)',
+              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05)',
             }}
           >
             {showSearch && (
@@ -147,11 +147,11 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
                   placeholder="Search..."
                   style={{
                     width: '100%',
-                    padding: '6px 12px',
-                    borderRadius: '9999px',
-                    border: '1px solid rgba(255, 255, 255, 0.18)',
-                    background: 'rgba(255, 255, 255, 0.08)',
-                    color: '#f5f5f7',
+                    padding: '6px 10px',
+                    borderRadius: '7px',
+                    border: '1px solid #D2D2D7',
+                    background: '#F5F5F7',
+                    color: '#1D1D1F',
                     fontSize: '12px',
                     outline: 'none',
                   }}
@@ -161,7 +161,7 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
 
             <div style={{ maxHeight: '260px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '2px' }}>
               {filteredOptions.length === 0 ? (
-                <div style={{ padding: '8px 12px', fontSize: '12px', color: '#94a3b8' }}>
+                <div style={{ padding: '8px 12px', fontSize: '12px', color: '#6E6E73' }}>
                   No matches
                 </div>
               ) : (
@@ -183,13 +183,11 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
                         justifyContent: 'space-between',
                         gap: '8px',
                         width: '100%',
-                        padding: '7px 11px',
-                        borderRadius: '10px',
+                        padding: '6px 10px',
+                        borderRadius: '6px',
                         border: 'none',
-                        background: isSelected
-                          ? 'linear-gradient(180deg, #E60012 0%, #A5000D 100%)'
-                          : 'transparent',
-                        color: isSelected ? '#ffffff' : '#e2e8f0',
+                        background: isSelected ? '#FCE8EA' : 'transparent',
+                        color: isSelected ? '#B7000C' : '#1D1D1F',
                         fontSize: '12.5px',
                         fontWeight: isSelected ? 600 : 400,
                         textAlign: 'left',
@@ -199,7 +197,7 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
                         textOverflow: 'ellipsis',
                       }}
                       onMouseEnter={(e) => {
-                        if (!isSelected) e.currentTarget.style.background = 'rgba(255, 255, 255, 0.09)';
+                        if (!isSelected) e.currentTarget.style.background = '#F5F5F7';
                       }}
                       onMouseLeave={(e) => {
                         if (!isSelected) e.currentTarget.style.background = 'transparent';
@@ -233,18 +231,17 @@ export const AppleGlassSelect: React.FC<AppleGlassSelectProps> = ({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '8px',
-          padding: '7px 14px',
-          borderRadius: '9999px',
-          backgroundColor: open ? 'rgba(255, 255, 255, 0.13)' : 'rgba(255, 255, 255, 0.075)',
-          backgroundImage: 'linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.045) 100%)',
-          color: '#f5f5f7',
-          border: open ? '1px solid rgba(230, 0, 18, 0.85)' : '1px solid rgba(255, 255, 255, 0.18)',
+          padding: '6px 10px',
+          borderRadius: '8px',
+          backgroundColor: '#FFFFFF',
+          color: '#1D1D1F',
+          border: open ? '1px solid #E60012' : '1px solid #D2D2D7',
           boxShadow: open
-            ? '0 0 0 3px rgba(230, 0, 18, 0.22), inset 0 1px 0.5px rgba(255, 255, 255, 0.24)'
-            : 'inset 0 1px 0.5px rgba(255, 255, 255, 0.18), 0 2px 6px rgba(0, 0, 0, 0.25)',
+            ? '0 0 0 3px rgba(230, 0, 18, 0.14)'
+            : '0 1px 2px rgba(0, 0, 0, 0.04)',
           fontSize: '12.5px',
           fontWeight: 500,
-          fontFamily: "'Source Sans 3', 'Source Sans Pro', -apple-system, BlinkMacSystemFont, sans-serif",
+          fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Source Sans 3', sans-serif",
           cursor: 'pointer',
           textAlign: 'left',
           ...triggerStyle,

@@ -1,56 +1,99 @@
 :root {
-  --foreground-rgb: 255, 255, 255;
-  --background-start-rgb: 15, 23, 42;
-  --background-end-rgb: 30, 41, 59;
-  
-  /* Professional Color Palette */
-  --primary-blue: #3b82f6;
-  --primary-blue-hover: #2563eb;
-  --primary-blue-light: #dbeafe;
-  --secondary-purple: #8b5cf6;
-  --success-green: #10b981;
-  --warning-orange: #f59e0b;
-  --error-red: #ef4444;
-  
-  /* Neutral Colors */
-  --gray-50: #f8fafc;
-  --gray-100: #f1f5f9;
-  --gray-200: #e2e8f0;
-  --gray-300: #cbd5e1;
-  --gray-400: #94a3b8;
-  --gray-500: #64748b;
-  --gray-600: #475569;
-  --gray-700: #334155;
-  --gray-800: #1e293b;
-  --gray-900: #0f172a;
-  
-  /* Semantic Colors */
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --border-color: #334155;
-  --card-background: #1e293b;
-  --input-background: #334155;
-  --hover-background: #475569;
-  
+  --foreground-rgb: 29, 29, 31;
+  --background-start-rgb: 245, 245, 247;
+  --background-end-rgb: 245, 245, 247;
+
+  /* Tejas Canvassing Stitch 2.0 Brand Palette (Light macOS / Apple Numbers) */
+  --brand-primary: #E60012;
+  --brand-deep: #B7000C;
+  --brand-dark: #A5000D;
+  --brand-highlight: #FF3B30;
+  --brand-soft: #FCE8EA;
+  --brand-focus-ring: rgba(230, 0, 18, 0.14);
+
+  /* Compatibility Semantic Tokens */
+  --primary-blue: #E60012;
+  --primary-blue-hover: #B7000C;
+  --primary-blue-light: #FCE8EA;
+  --secondary-purple: #5E5E63;
+  --success-green: #15803D;
+  --warning-orange: #B45309;
+  --error-red: #B91C1C;
+
+  /* Neutral Canvas & Hairlines */
+  --surface-canvas: #F5F5F7;
+  --surface-sheet: #FFFFFF;
+  --surface-subtle: #FAFAFA;
+  --surface-well: #F2F2F5;
+  --surface-track: #EAEAEF;
+  --border-hairline: #D2D2D7;
+  --border-subtle: #EAEAEF;
+  --border-strong: #C7C7CC;
+
+  /* Neutral Scale */
+  --gray-50: #FAFAFA;
+  --gray-100: #F5F5F7;
+  --gray-200: #EAEAEF;
+  --gray-300: #D2D2D7;
+  --gray-400: #A1A1AA;
+  --gray-500: #6E6E73;
+  --gray-600: #52525B;
+  --gray-700: #3F3F46;
+  --gray-800: #27272A;
+  --gray-900: #1D1D1F;
+
+  /* Semantic Text & Surfaces */
+  --text-primary: #1D1D1F;
+  --text-secondary: #6E6E73;
+  --text-muted: #86868B;
+  --border-color: #D2D2D7;
+  --card-background: #FFFFFF;
+  --input-background: #FFFFFF;
+  --hover-background: #F2F2F5;
+
+  /* Restrained Semantic Badges */
+  --paid-text: #15803D;
+  --paid-bg: #ECFDF5;
+  --paid-border: #BBF7D0;
+  --partial-text: #B45309;
+  --partial-bg: #FFFBEB;
+  --partial-border: #FDE68A;
+  --unpaid-text: #B91C1C;
+  --unpaid-bg: #FEF2F2;
+  --unpaid-border: #FECACA;
+  --neutral-text: #52525B;
+  --neutral-bg: #F4F4F5;
+  --neutral-border: #E4E4E7;
+
   /* Shadows */
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  --shadow-md: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-  --shadow-lg: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
-  --shadow-xl: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
-  
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.07);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.10);
+  --shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.14);
+
   /* Transitions */
-  --transition-fast: 150ms ease;
-  --transition-normal: 300ms ease;
-  --transition-slow: 500ms ease;
-  
-  /* Border Radius */
-  --radius-sm: 0.375rem;
-  --radius: 0.5rem;
-  --radius-md: 0.75rem;
-  --radius-lg: 1rem;
-  --radius-xl: 1.5rem;
+  --transition-fast: 140ms ease;
+  --transition-normal: 200ms ease;
+  --transition-slow: 320ms ease;
+
+  /* Compact macOS Border Radii */
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+
+  /* Glass / Elevation Variables */
+  --glass-bg-base: rgba(255, 255, 255, 0.88);
+  --glass-bg-elevated: rgba(255, 255, 255, 0.96);
+  --glass-bg-subtle: #FAFAFA;
+  --glass-border: #D2D2D7;
+  --glass-border-strong: #C7C7CC;
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04);
+  --motion-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-modal: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 * {
@@ -64,17 +107,17 @@ html {
 }
 
 body {
-  font-family: 'Source Sans 3', 'Source Sans Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Source Sans 3', sans-serif;
   color: var(--text-primary);
-  background: linear-gradient(
-    135deg,
-    rgb(var(--background-start-rgb)) 0%,
-    rgb(var(--background-end-rgb)) 100%
-  );
+  background: var(--surface-canvas);
   min-height: 100vh;
-  line-height: 1.6;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Scrollbar Styling */
@@ -84,29 +127,27 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--gray-800);
-  border-radius: var(--radius);
+  background: var(--surface-well);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--gray-600);
-  border-radius: var(--radius);
-  transition: var(--transition-fast);
+  background: #C7C7CC;
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--gray-500);
+  background: #A1A1AA;
 }
 
 /* Selection Styling */
 ::selection {
-  background: var(--primary-blue-light);
-  color: var(--gray-900);
+  background: var(--brand-soft);
+  color: var(--brand-dark);
 }
 
 /* Focus Styles */
 :focus-visible {
-  outline: 2px solid var(--primary-blue);
+  outline: 2px solid var(--brand-primary);
   outline-offset: 2px;
 }
 
@@ -123,7 +164,7 @@ body {
 @keyframes fadeIn {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -136,7 +177,7 @@ body {
 }
 
 .animate-fadeIn {
-  animation: fadeIn 0.3s ease-out;
+  animation: fadeIn 0.25s ease-out;
 }
 
 /* Professional Button Styles */
@@ -144,268 +185,166 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  padding: 0.75rem 1.5rem;
-  font-size: 0.875rem;
+  gap: 0.45rem;
+  padding: 0.5rem 1rem;
+  font-size: 13px;
   font-weight: 600;
-  border-radius: var(--radius-md);
-  border: none;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
   cursor: pointer;
-  transition: all var(--transition-normal);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
   text-decoration: none;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  position: relative;
-  overflow: hidden;
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--primary-blue) 0%, var(--secondary-purple) 100%);
-  color: white;
-  box-shadow: 
-    var(--shadow-md),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  position: relative;
-  overflow: hidden;
-}
-
-.btn-primary::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, transparent 50%);
-  opacity: 0;
-  transition: opacity var(--transition-normal);
+  background: var(--brand-primary);
+  color: #FFFFFF;
+  box-shadow: var(--shadow-sm);
 }
 
 .btn-primary:hover {
-  transform: translateY(-3px) scale(1.02);
-  box-shadow: 
-    0 8px 25px rgba(59, 130, 246, 0.4),
-    0 4px 12px rgba(0, 0, 0, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3);
-}
-
-.btn-primary:hover::before {
-  opacity: 1;
-}
-
-.btn-primary:active {
-  transform: translateY(-1px) scale(1.01);
+  background: var(--brand-deep);
 }
 
 .btn-secondary {
-  background: linear-gradient(135deg, var(--gray-700) 0%, var(--gray-600) 100%);
+  background: #FFFFFF;
   color: var(--text-primary);
-  border: 2px solid var(--border-color);
-  position: relative;
-  overflow: hidden;
-}
-
-.btn-secondary::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(135deg, var(--primary-blue) 0%, var(--secondary-purple) 100%);
-  opacity: 0;
-  transition: opacity var(--transition-normal);
+  border-color: var(--border-hairline);
 }
 
 .btn-secondary:hover {
-  background: linear-gradient(135deg, var(--gray-600) 0%, var(--gray-500) 100%);
-  border-color: var(--primary-blue);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
-
-.btn-secondary:hover::before {
-  opacity: 0.1;
+  background: var(--surface-subtle);
+  border-color: var(--border-strong);
 }
 
 .btn-success {
-  background: var(--success-green);
-  color: white;
+  background: var(--paid-text);
+  color: #FFFFFF;
 }
 
 .btn-success:hover {
-  background: #059669;
+  background: #166534;
 }
 
 .btn-warning {
-  background: var(--warning-orange);
-  color: white;
+  background: var(--partial-text);
+  color: #FFFFFF;
 }
 
 .btn-warning:hover {
-  background: #d97706;
+  background: #92400E;
 }
 
 .btn-danger {
-  background: var(--error-red);
-  color: white;
+  background: var(--unpaid-text);
+  color: #FFFFFF;
 }
 
 .btn-danger:hover {
-  background: #dc2626;
+  background: #991B1B;
 }
 
 /* Form Input Styles */
 .form-input {
   width: 100%;
-  padding: 1rem 1.25rem;
-  background: linear-gradient(135deg, var(--input-background) 0%, rgba(51, 65, 85, 0.8) 100%);
-  border: 2px solid var(--border-color);
-  border-radius: var(--radius-lg);
+  padding: 0.5rem 0.75rem;
+  background: #FFFFFF;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius);
   color: var(--text-primary);
-  font-size: 0.9375rem;
+  font-size: 13px;
   font-weight: 500;
-  transition: all var(--transition-normal);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.1);
-  position: relative;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .form-input:focus {
   outline: none;
-  border-color: var(--primary-blue);
-  box-shadow: 
-    0 0 0 4px rgba(59, 130, 246, 0.15),
-    inset 0 2px 4px rgba(0, 0, 0, 0.1);
-  background: linear-gradient(135deg, var(--gray-700) 0%, var(--gray-600) 100%);
-  transform: translateY(-1px);
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--brand-focus-ring);
 }
 
 .form-input:hover {
-  border-color: var(--primary-blue);
-  background: linear-gradient(135deg, var(--gray-700) 0%, var(--gray-600) 100%);
-  transform: translateY(-1px);
+  border-color: var(--border-strong);
 }
 
 .form-select {
   width: 100%;
-  padding: 1rem 1.25rem;
-  background: linear-gradient(135deg, var(--input-background) 0%, rgba(51, 65, 85, 0.8) 100%);
-  border: 2px solid var(--border-color);
-  border-radius: var(--radius-lg);
+  padding: 0.5rem 2.25rem 0.5rem 0.75rem;
+  background: #FFFFFF;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius);
   color: var(--text-primary);
-  font-size: 0.9375rem;
+  font-size: 13px;
   font-weight: 500;
-  transition: all var(--transition-normal);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.1);
   cursor: pointer;
   appearance: none;
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m6 8 4 4 4-4'/%3e%3c/svg%3e");
-  background-position: right 1rem center;
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236E6E73' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' d='m6 8 4 4 4-4'/%3e%3c/svg%3e");
+  background-position: right 0.65rem center;
   background-repeat: no-repeat;
-  background-size: 1.5em 1.5em;
-  padding-right: 3rem;
+  background-size: 1.15em 1.15em;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .form-select:focus {
   outline: none;
-  border-color: var(--primary-blue);
-  box-shadow: 
-    0 0 0 4px rgba(59, 130, 246, 0.15),
-    inset 0 2px 4px rgba(0, 0, 0, 0.1);
-  background: linear-gradient(135deg, var(--gray-700) 0%, var(--gray-600) 100%);
-  transform: translateY(-1px);
-}
-
-.form-select:hover {
-  border-color: var(--primary-blue);
-  background: linear-gradient(135deg, var(--gray-700) 0%, var(--gray-600) 100%);
-  transform: translateY(-1px);
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--brand-focus-ring);
 }
 
 .form-label {
   display: block;
-  margin-bottom: 0.75rem;
-  font-size: 0.875rem;
-  font-weight: 700;
-  color: var(--text-primary);
+  margin-bottom: 0.35rem;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
   text-transform: uppercase;
-  letter-spacing: 0.1em;
-  position: relative;
-}
-
-.form-label::after {
-  content: '';
-  position: absolute;
-  bottom: -0.25rem;
-  left: 0;
-  width: 2rem;
-  height: 2px;
-  background: linear-gradient(90deg, var(--primary-blue), var(--secondary-purple));
-  border-radius: 1px;
+  letter-spacing: 0.05em;
 }
 
 .form-group {
-  margin-bottom: 1.5rem;
-}
-
-.form-group:focus-within .form-label {
-  color: var(--primary-blue);
-}
-
-.form-group:focus-within .form-label::after {
-  width: 3rem;
-  transition: width var(--transition-normal);
-}
-
-/* Card Utilities */
-.card-gradient {
-  background: linear-gradient(135deg, var(--card-background) 0%, rgba(30, 41, 59, 0.8) 100%);
-}
-
-.text-gradient {
-  background: linear-gradient(135deg, var(--primary-blue), var(--secondary-purple));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  margin-bottom: 1rem;
 }
 
 /* Status Indicators */
 .status-indicator {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.375rem 0.75rem;
-  border-radius: var(--radius);
-  font-size: 0.75rem;
+  gap: 0.35rem;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .status-success {
-  background: rgba(16, 185, 129, 0.1);
-  color: var(--success-green);
-  border: 1px solid rgba(16, 185, 129, 0.2);
+  background: var(--paid-bg);
+  color: var(--paid-text);
+  border: 1px solid var(--paid-border);
 }
 
 .status-warning {
-  background: rgba(245, 158, 11, 0.1);
-  color: var(--warning-orange);
-  border: 1px solid rgba(245, 158, 11, 0.2);
+  background: var(--partial-bg);
+  color: var(--partial-text);
+  border: 1px solid var(--partial-border);
 }
 
 .status-error {
-  background: rgba(239, 68, 68, 0.1);
-  color: var(--error-red);
-  border: 1px solid rgba(239, 68, 68, 0.2);
+  background: var(--unpaid-bg);
+  color: var(--unpaid-text);
+  border: 1px solid var(--unpaid-border);
 }
 
 /* Utility Classes */
 .glassmorphism {
-  background: rgba(24, 24, 29, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--border-hairline);
 }
 
 .gradient-border {
   position: relative;
   background: var(--card-background);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
 }
-
 
 /* Remove number input spin buttons (increment/decrement arrows) */
 input[type="number"]::-webkit-outer-spin-button,
@@ -419,124 +358,105 @@ input[type="number"] {
 }
 
 /* ============================================================================
-   DARK LIQUID GLASS DESIGN SYSTEM & MOTION UTILITIES
+   STITCH 2.0 — LIGHT MACOS DATA SHEETS, MODALS & CONTROLS
    ============================================================================ */
 
-:root {
-  --brand-primary: #E60012;
-  --brand-deep: #A5000D;
-  --brand-highlight: #FF3B30;
-  --glass-bg-base: rgba(21, 21, 24, 0.86);
-  --glass-bg-elevated: rgba(30, 30, 35, 0.92);
-  --glass-bg-subtle: rgba(255, 255, 255, 0.06);
-  --glass-border: rgba(255, 255, 255, 0.11);
-  --glass-border-strong: rgba(255, 255, 255, 0.22);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.15);
-  --glass-shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.72), 0 4px 12px -4px rgba(0, 0, 0, 0.5);
-  --motion-standard: cubic-bezier(0.22, 1, 0.36, 1);
-  --motion-modal: cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-/* Glass Panels & Modals (high-performance layered dark glass without per-panel blur lag) */
 .liquid-glass-panel {
-  background: #151518;
-  background: rgba(21, 21, 24, 0.94);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), 0 12px 28px -10px rgba(0, 0, 0, 0.65);
+  background: #FFFFFF;
+  border: 1px solid #D2D2D7;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .liquid-glass-modal {
-  background: #1c1c20;
-  background: rgba(26, 26, 31, 0.96);
-  border: 1px solid var(--glass-border-strong);
-  box-shadow: var(--glass-highlight), 0 24px 56px -12px rgba(0, 0, 0, 0.85);
+  background: #FFFFFF;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 
 .liquid-glass-backdrop {
-  background: rgba(2, 6, 23, 0.78);
+  background: rgba(29, 29, 31, 0.28);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
-  animation: liquidBackdropFade 180ms var(--motion-modal) both;
+  animation: liquidBackdropFade 160ms var(--motion-modal) both;
 }
 
 .liquid-card {
-  transition: transform 160ms var(--motion-standard), border-color 160ms var(--motion-standard);
+  transition: transform 140ms var(--motion-standard), border-color 140ms var(--motion-standard), box-shadow 140ms var(--motion-standard);
 }
 
 .liquid-card:hover {
-  transform: translateY(-1px);
-  border-color: var(--glass-border-strong);
+  border-color: #C7C7CC;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 
-/* Segmented Controls & Tabs */
+/* Segmented Controls & Tabs (Apple macOS Track) */
 .liquid-segmented-track {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 9999px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid var(--glass-border);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #EAEAEF;
+  border: 1px solid rgba(0, 0, 0, 0.04);
 }
 
 .liquid-segmented-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
-  border-radius: 9999px;
+  padding: 5px 12px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
-  color: #94a3b8;
+  color: #52525B;
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: pointer;
-  transition: background-color 200ms var(--motion-standard), color 200ms var(--motion-standard), border-color 200ms var(--motion-standard), box-shadow 200ms var(--motion-standard);
+  transition: background-color 150ms var(--motion-standard), color 150ms var(--motion-standard), box-shadow 150ms var(--motion-standard);
 }
 
 .liquid-segmented-btn:hover:not(:disabled) {
-  color: #f1f5f9;
-  background: rgba(255, 255, 255, 0.07);
+  color: #1D1D1F;
+  background: rgba(255, 255, 255, 0.55);
 }
 
 .liquid-segmented-btn.active {
-  color: #ffffff;
-  background: linear-gradient(180deg, #E60012 0%, #A5000D 100%);
-  border-color: rgba(255, 130, 125, 0.45);
-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 12px rgba(230, 0, 18, 0.38);
+  color: #FFFFFF;
+  background: #E60012;
+  border-color: #C0000D;
+  box-shadow: 0 1px 2px rgba(230, 0, 18, 0.25);
 }
 
 .liquid-segmented-btn.active-amber {
-  color: #ffffff;
-  background: linear-gradient(180deg, rgba(255, 159, 10, 0.92) 0%, rgba(217, 119, 6, 0.92) 100%);
-  border-color: rgba(253, 224, 71, 0.42);
-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 12px rgba(245, 158, 11, 0.36);
+  color: #FFFFFF;
+  background: #B45309;
+  border-color: #92400E;
+  box-shadow: 0 1px 2px rgba(180, 83, 9, 0.25);
 }
 
 .liquid-segmented-btn.active-green {
-  color: #ffffff;
-  background: linear-gradient(180deg, rgba(48, 209, 88, 0.9) 0%, rgba(5, 150, 105, 0.92) 100%);
-  border-color: rgba(134, 239, 172, 0.42);
-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 12px rgba(16, 185, 129, 0.36);
+  color: #FFFFFF;
+  background: #15803D;
+  border-color: #166534;
+  box-shadow: 0 1px 2px rgba(21, 128, 61, 0.25);
 }
 
 /* Dropzone */
 .liquid-dropzone {
-  background: rgba(21, 21, 24, 0.72);
-  border: 1.5px dashed rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: border-color 220ms var(--motion-standard), background-color 220ms var(--motion-standard);
+  background: #FAFAFA;
+  border: 1.5px dashed #C7C7CC;
+  border-radius: 10px;
+  transition: border-color 160ms var(--motion-standard), background-color 160ms var(--motion-standard);
 }
 
 .liquid-dropzone:hover,
 .liquid-dropzone.dragging {
-  border-color: rgba(255, 59, 48, 0.72);
-  background: rgba(230, 0, 18, 0.08);
+  border-color: #E60012;
+  background: #FCE8EA;
 }
 
 /* ============================================================================
-   REUSABLE LIQUID GLASS BUTTON SYSTEM
+   REUSABLE STITCH 2.0 BUTTON SYSTEM
    ============================================================================ */
 
 .liquid-btn-primary,
@@ -551,162 +471,119 @@ input[type="number"] {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-family: 'Source Sans 3', 'Source Sans Pro', -apple-system, BlinkMacSystemFont, sans-serif;
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Source Sans 3', sans-serif;
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: -0.004em;
   cursor: pointer;
   user-select: none;
-  overflow: hidden;
+  border-radius: 8px;
   transition:
-    transform 150ms var(--motion-standard),
-    background-color 150ms var(--motion-standard),
-    border-color 150ms var(--motion-standard),
-    box-shadow 150ms var(--motion-standard);
+    transform 120ms var(--motion-standard),
+    background-color 140ms var(--motion-standard),
+    border-color 140ms var(--motion-standard),
+    color 140ms var(--motion-standard),
+    box-shadow 140ms var(--motion-standard);
 }
 
-/* Primary Tejas Canvassing Signature Red Liquid Glass Capsule */
+/* Primary Tejas Crimson CTA */
 .liquid-btn-primary {
-  padding: 8px 18px;
-  border-radius: 9999px;
-  background: linear-gradient(180deg, #F21B29 0%, #E60012 48%, #A5000D 100%);
-  color: #ffffff;
-  font-weight: 600;
-  border: 1px solid rgba(255, 160, 155, 0.38);
-  border-bottom-color: rgba(0, 0, 0, 0.35);
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.42),
-    0 4px 16px -2px rgba(230, 0, 18, 0.48),
-    0 1px 2px rgba(0, 0, 0, 0.4);
-}
-
-.liquid-btn-primary::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(105deg, transparent 22%, rgba(255, 255, 255, 0.24) 50%, transparent 78%);
-  transform: translateX(-120%);
-  transition: transform 520ms var(--motion-standard);
-  pointer-events: none;
+  padding: 7px 14px;
+  background: #E60012;
+  color: #FFFFFF;
+  border: 1px solid #C0000D;
+  box-shadow: 0 1px 2px rgba(230, 0, 18, 0.22);
 }
 
 .liquid-btn-primary:hover:not(:disabled) {
-  transform: translateY(-1px);
-  background: linear-gradient(180deg, #FF2D3A 0%, #EE0A1C 48%, #B4000F 100%);
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.52),
-    0 8px 20px -2px rgba(230, 0, 18, 0.52),
-    0 2px 4px rgba(0, 0, 0, 0.4);
+  background: #B7000C;
+  border-color: #A5000D;
+  box-shadow: 0 2px 6px rgba(230, 0, 18, 0.24);
 }
 
-.liquid-btn-primary:hover:not(:disabled)::after {
-  transform: translateX(120%);
-}
-
-/* Secondary Frosted Liquid Glass Capsule */
+/* Secondary Crisp White Hairline Button */
 .liquid-btn-secondary {
-  padding: 8px 16px;
-  border-radius: 9999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.08) 100%);
-  color: #f5f5f7;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-bottom-color: rgba(255, 255, 255, 0.1);
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.24),
-    0 2px 8px rgba(0, 0, 0, 0.28);
+  padding: 7px 14px;
+  background: #FFFFFF;
+  color: #1D1D1F;
+  border: 1px solid #D2D2D7;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .liquid-btn-secondary:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.12) 100%);
-  border-color: rgba(255, 255, 255, 0.34);
+  background: #F5F5F7;
+  border-color: #C7C7CC;
 }
 
-/* Danger Apple System Red Glass Capsule */
+/* Danger Soft Red Button */
 .liquid-btn-danger {
-  padding: 8px 16px;
-  border-radius: 9999px;
-  background: linear-gradient(180deg, rgba(255, 69, 58, 0.26) 0%, rgba(255, 69, 58, 0.16) 100%);
-  color: #ff9f9a;
-  border: 1px solid rgba(255, 105, 97, 0.42);
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.2),
-    0 2px 8px rgba(255, 69, 58, 0.18);
+  padding: 7px 14px;
+  background: #FEF2F2;
+  color: #B91C1C;
+  border: 1px solid #FECACA;
 }
 
 .liquid-btn-danger:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(255, 69, 58, 0.36) 0%, rgba(255, 69, 58, 0.22) 100%);
-  border-color: rgba(255, 105, 97, 0.62);
-  color: #ffd0ce;
+  background: #FEE2E2;
+  border-color: #FCA5A5;
 }
 
-/* Success Apple System Green Glass Capsule (WhatsApp / Finalized) */
+/* Success Soft Green Button (WhatsApp / Export Excel / Finalized) */
 .liquid-btn-success {
-  padding: 8px 16px;
-  border-radius: 9999px;
-  background: linear-gradient(180deg, rgba(48, 209, 88, 0.26) 0%, rgba(48, 209, 88, 0.15) 100%);
-  color: #86efac;
-  border: 1px solid rgba(74, 222, 128, 0.42);
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.22),
-    0 2px 8px rgba(48, 209, 88, 0.18);
+  padding: 7px 14px;
+  background: #ECFDF5;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
 }
 
 .liquid-btn-success:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(48, 209, 88, 0.36) 0%, rgba(48, 209, 88, 0.22) 100%);
-  border-color: rgba(74, 222, 128, 0.62);
-  color: #bbf7d0;
+  background: #D1FAE5;
+  border-color: #86EFAC;
 }
 
-/* Amber Apple System Orange Glass Capsule (Due Lists / Print) */
+/* Amber Soft Warning Button */
 .liquid-btn-amber {
-  padding: 8px 16px;
-  border-radius: 9999px;
-  background: linear-gradient(180deg, rgba(255, 159, 10, 0.26) 0%, rgba(255, 159, 10, 0.15) 100%);
-  color: #ffd479;
-  border: 1px solid rgba(255, 179, 64, 0.44);
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.22),
-    0 2px 8px rgba(255, 159, 10, 0.18);
+  padding: 7px 14px;
+  background: #FFFBEB;
+  color: #B45309;
+  border: 1px solid #FDE68A;
 }
 
 .liquid-btn-amber:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(255, 159, 10, 0.36) 0%, rgba(255, 159, 10, 0.22) 100%);
-  border-color: rgba(255, 179, 64, 0.64);
-  color: #ffe8b3;
+  background: #FEF3C7;
+  border-color: #FCD34D;
 }
 
-/* Indigo Apple System Purple Glass Capsule (Cross-Cycle Merge / ZIP) */
+/* Slate/Violet Secondary Utility Button (Cross-Cycle Merge / ZIP) */
 .liquid-btn-violet {
-  padding: 8px 16px;
-  border-radius: 9999px;
-  background: linear-gradient(180deg, rgba(191, 90, 242, 0.26) 0%, rgba(175, 82, 222, 0.15) 100%);
-  color: #e9d5ff;
-  border: 1px solid rgba(216, 180, 254, 0.42);
-  box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.22),
-    0 2px 8px rgba(175, 82, 222, 0.2);
+  padding: 7px 14px;
+  background: #F4F4F5;
+  color: #3F3F46;
+  border: 1px solid #D4D4D8;
 }
 
 .liquid-btn-violet:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(191, 90, 242, 0.36) 0%, rgba(175, 82, 222, 0.22) 100%);
-  border-color: rgba(216, 180, 254, 0.62);
-  color: #f5ebff;
+  background: #E4E4E7;
+  border-color: #A1A1AA;
+  color: #18181B;
 }
 
-/* Compact Circular Icon Button */
+/* Compact Circular / Square Icon Button */
 .liquid-btn-icon {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #e2e8f0;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #52525B;
+  border: 1px solid #D2D2D7;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .liquid-btn-icon:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.15);
-  border-color: rgba(255, 255, 255, 0.28);
+  background: #F5F5F7;
+  color: #1D1D1F;
+  border-color: #C7C7CC;
 }
 
 /* Active Tactile Press */
@@ -717,13 +594,13 @@ input[type="number"] {
 .liquid-btn-amber:active:not(:disabled),
 .liquid-btn-violet:active:not(:disabled),
 .liquid-btn-icon:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.98);
 }
 
-/* Compact Capsule Modifier for Dense Toolbars & Tables */
+/* Compact Modifier for Dense Toolbars & Tables */
 .liquid-btn-compact {
-  padding: 6px 13px !important;
-  border-radius: 9999px !important;
+  padding: 5px 11px !important;
+  border-radius: 6px !important;
   font-size: 12px !important;
   line-height: 1.25 !important;
 }
@@ -740,7 +617,6 @@ input[type="number"] {
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
-  filter: none;
 }
 
 .liquid-btn-primary:focus-visible,
@@ -751,7 +627,7 @@ input[type="number"] {
 .liquid-btn-violet:focus-visible,
 .liquid-btn-icon:focus-visible,
 .liquid-segmented-btn:focus-visible {
-  outline: 2px solid #FF3B30;
+  outline: 2px solid #E60012;
   outline-offset: 2px;
 }
 
@@ -759,12 +635,18 @@ input[type="number"] {
 .liquid-spinner {
   width: 13px;
   height: 13px;
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
-  border-top-color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #FFFFFF;
   border-radius: 9999px;
   display: inline-block;
   flex-shrink: 0;
-  animation: liquidSpin 750ms linear infinite;
+  animation: liquidSpin 700ms linear infinite;
+}
+
+.liquid-btn-secondary .liquid-spinner,
+.liquid-btn-violet .liquid-spinner {
+  border-color: rgba(29, 29, 31, 0.2);
+  border-top-color: #1D1D1F;
 }
 
 /* ============================================================================
@@ -789,7 +671,7 @@ input[type="number"] {
 @keyframes liquidEnterKeyframes {
   from {
     opacity: 0;
-    transform: translateY(9px) scale(0.99);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -800,7 +682,7 @@ input[type="number"] {
 @keyframes liquidModalEnterKeyframes {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.97);
+    transform: translateY(4px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -809,28 +691,28 @@ input[type="number"] {
 }
 
 .liquid-enter {
-  animation: liquidEnterKeyframes 360ms var(--motion-standard) both;
+  animation: liquidEnterKeyframes 240ms var(--motion-standard) both;
 }
 
 .liquid-enter-delay-1 {
-  animation-delay: 50ms;
+  animation-delay: 40ms;
 }
 
 .liquid-enter-delay-2 {
-  animation-delay: 100ms;
+  animation-delay: 80ms;
 }
 
 .liquid-modal-enter {
-  animation: liquidModalEnterKeyframes 250ms var(--motion-modal) both;
+  animation: liquidModalEnterKeyframes 180ms var(--motion-modal) both;
 }
 
-/* Restrained Data Table Row Hover (for non-CollectionStatus tables) */
+/* Restrained Data Table Row Hover */
 .liquid-table-row-hover {
-  transition: background-color 160ms var(--motion-standard);
+  transition: background-color 120ms var(--motion-standard);
 }
 
 .liquid-table-row-hover:hover {
-  background-color: rgba(255, 255, 255, 0.045);
+  background-color: #F5F5F7;
 }
 
 /* ============================================================================
@@ -844,15 +726,6 @@ input[type="number"] {
   .liquid-modal-enter,
   .liquid-glass-backdrop {
     animation: none !important;
-  }
-
-  .liquid-btn-primary::after {
-    display: none !important;
-  }
-
-  .liquid-btn-primary:hover:not(:disabled),
-  .liquid-card:hover {
-    transform: none !important;
   }
 
   .liquid-btn-primary:active:not(:disabled),
@@ -874,5 +747,3 @@ input[type="number"] {
     transition: none !important;
   }
 }
-
-

@@ -872,7 +872,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
           maxHeight: '94vh',
           display: 'flex',
           flexDirection: 'column',
-          color: '#f8fafc',
+          color: '#1D1D1F',
           fontSize: '12.5px',
           overflow: 'hidden',
         }}
@@ -881,18 +881,18 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
         <div
           style={{
             padding: '0.85rem 1.25rem',
-            background: '#1e293b',
+            background: '#FFFFFF',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            borderBottom: '1px solid #334155',
+            borderBottom: '1px solid #EAEAEF',
           }}
         >
           <div>
             <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
               🔀 Flexible Buyer-Wise Billing Periods &amp; Bulk Brokerage Printing
             </h3>
-            <span style={{ fontSize: '11.5px', color: '#94a3b8' }}>
+            <span style={{ fontSize: '11.5px', color: '#6E6E73' }}>
               Global Default: <strong>{formatMonthYearShort(bulkConfig.defaultPeriod.fromMonth, bulkConfig.defaultPeriod.fromYear)} – {formatMonthYearShort(bulkConfig.defaultPeriod.toMonth, bulkConfig.defaultPeriod.toYear)}</strong>
               {' '}· {buyerNames.length} buyers · {oneTimeCount} one-time corrections · {annualPendingCount} annual pending · {allTransactions.length} deduplicated txns
             </span>
@@ -904,7 +904,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
               style={{
                 padding: '6px 12px',
                 borderRadius: '6px',
-                background: showReviewPanel ? '#d97706' : '#334155',
+                background: showReviewPanel ? '#d97706' : '#EAEAEF',
                 color: '#fff',
                 border: 'none',
                 fontWeight: 700,
@@ -928,8 +928,8 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
         <div
           style={{
             padding: '0.75rem 1.25rem',
-            background: '#111827',
-            borderBottom: '1px solid #334155',
+            background: '#FFFFFF',
+            borderBottom: '1px solid #EAEAEF',
             display: 'flex',
             flexDirection: 'column',
             gap: '0.55rem',
@@ -937,18 +937,18 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
         >
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
-              <span style={{ color: '#93c5fd', fontWeight: 600 }}>Common / Default Period:</span>
-              <select value={commonFromMonth} onChange={(e) => setCommonFromMonth(Number(e.target.value))} style={{ padding: '4px', background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }}>
+              <span style={{ color: '#1D4ED8', fontWeight: 600 }}>Common / Default Period:</span>
+              <select value={commonFromMonth} onChange={(e) => setCommonFromMonth(Number(e.target.value))} style={{ padding: '4px', background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }}>
                 {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
               </select>
-              <select value={commonFromYear} onChange={(e) => setCommonFromYear(Number(e.target.value))} style={{ padding: '4px', background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }}>
+              <select value={commonFromYear} onChange={(e) => setCommonFromYear(Number(e.target.value))} style={{ padding: '4px', background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }}>
                 {yearsList.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
               <span>to</span>
-              <select value={commonToMonth} onChange={(e) => setCommonToMonth(Number(e.target.value))} style={{ padding: '4px', background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }}>
+              <select value={commonToMonth} onChange={(e) => setCommonToMonth(Number(e.target.value))} style={{ padding: '4px', background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }}>
                 {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
               </select>
-              <select value={commonToYear} onChange={(e) => setCommonToYear(Number(e.target.value))} style={{ padding: '4px', background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: '5px' }}>
+              <select value={commonToYear} onChange={(e) => setCommonToYear(Number(e.target.value))} style={{ padding: '4px', background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '5px' }}>
                 {yearsList.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
               <button type="button" onClick={applyCommonPeriodToSelected} className="liquid-btn-primary liquid-btn-compact">
@@ -963,7 +963,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
-              <span style={{ color: '#94a3b8', fontSize: '11px' }}>Shortcuts:</span>
+              <span style={{ color: '#6E6E73', fontSize: '11px' }}>Shortcuts:</span>
               {(
                 [
                   ['3m', '3 Mo'],
@@ -980,9 +980,9 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                   style={{
                     padding: '3px 8px',
                     borderRadius: '4px',
-                    background: '#1e293b',
-                    color: '#93c5fd',
-                    border: '1px solid #334155',
+                    background: '#FFFFFF',
+                    color: '#1D4ED8',
+                    border: '1px solid #EAEAEF',
                     fontSize: '11px',
                     cursor: 'pointer',
                   }}
@@ -1000,12 +1000,12 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                 placeholder="Search buyer..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                style={{ padding: '4px 8px', borderRadius: '5px', background: '#1e293b', color: '#fff', border: '1px solid #334155', width: '170px' }}
+                style={{ padding: '4px 8px', borderRadius: '5px', background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7', width: '170px' }}
               />
               <select
                 value={periodFilter}
                 onChange={(e) => setPeriodFilter(e.target.value as PeriodFilterMode)}
-                style={{ padding: '4px 8px', borderRadius: '5px', background: '#1e293b', color: '#fff', border: '1px solid #334155' }}
+                style={{ padding: '4px 8px', borderRadius: '5px', background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7' }}
               >
                 <option value="all">All Buyers ({buyerPartitions.length})</option>
                 <option value="global_default">Global Default</option>
@@ -1033,7 +1033,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                   });
                   persistManualDrafts(next);
                 }}
-                style={{ padding: '4px 8px', borderRadius: '4px', background: '#1e293b', color: '#93c5fd', border: '1px solid #334155', cursor: 'pointer', fontSize: '11px' }}
+                style={{ padding: '4px 8px', borderRadius: '4px', background: '#FFFFFF', color: '#1D4ED8', border: '1px solid #EAEAEF', cursor: 'pointer', fontSize: '11px' }}
               >
                 Select All
               </button>
@@ -1054,7 +1054,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                   });
                   persistManualDrafts(next);
                 }}
-                style={{ padding: '4px 8px', borderRadius: '4px', background: '#1e293b', color: '#cbd5e1', border: '1px solid #334155', cursor: 'pointer', fontSize: '11px' }}
+                style={{ padding: '4px 8px', borderRadius: '4px', background: '#FFFFFF', color: '#52525B', border: '1px solid #EAEAEF', cursor: 'pointer', fontSize: '11px' }}
               >
                 Deselect All
               </button>
@@ -1070,7 +1070,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                 Combined Statement / Reprint
               </label>
               {operationMode === 'unbilled_only' && (
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer', color: '#fbbf24' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer', color: '#B45309' }}>
                   <input type="checkbox" checked={finalizeNewBills} onChange={(e) => setFinalizeNewBills(e.target.checked)} />
                   Finalize &amp; Post to Ledger
                 </label>
@@ -1080,11 +1080,11 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
 
           {availableMonths.length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center', fontSize: '11px' }}>
-              <span style={{ color: '#94a3b8' }}>Available Months:</span>
+              <span style={{ color: '#6E6E73' }}>Available Months:</span>
               {availableMonths.map((m) => {
                 const checked = selectedQuickMonths.includes(m);
                 return (
-                  <label key={m} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', background: checked ? 'rgba(59,130,246,0.28)' : '#1e293b', padding: '2px 7px', borderRadius: '4px', cursor: 'pointer' }}>
+                  <label key={m} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', background: checked ? 'rgba(59,130,246,0.28)' : '#FFFFFF', padding: '2px 7px', borderRadius: '4px', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
                       checked={checked}
@@ -1110,13 +1110,13 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
           ) : showReviewPanel ? (
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
-                <h4 style={{ margin: 0, color: '#fbbf24' }}>
+                <h4 style={{ margin: 0, color: '#B45309' }}>
                   Brokerage Calculation &amp; Correction Review — {selectedEntries.length} Selected Buyer(s)
                 </h4>
-                <span style={{ fontSize: '11.5px', color: '#94a3b8' }}>
-                  Total Qty: <strong>{reviewTotals.qty.toFixed(2)}</strong> · Brokerage: <strong>₹{reviewTotals.comm.toFixed(2)}</strong> · GST: <strong>₹{reviewTotals.gst.toFixed(2)}</strong> · Total Payable: <strong style={{ color: '#34d399' }}>₹{reviewTotals.payable.toFixed(2)}</strong>
+                <span style={{ fontSize: '11.5px', color: '#6E6E73' }}>
+                  Total Qty: <strong>{reviewTotals.qty.toFixed(2)}</strong> · Brokerage: <strong>₹{reviewTotals.comm.toFixed(2)}</strong> · GST: <strong>₹{reviewTotals.gst.toFixed(2)}</strong> · Total Payable: <strong style={{ color: '#15803D' }}>₹{reviewTotals.payable.toFixed(2)}</strong>
                   {reviewTotals.billedOverlap > 0 && (
-                    <span style={{ color: '#fbbf24', marginLeft: '10px' }}>
+                    <span style={{ color: '#B45309', marginLeft: '10px' }}>
                       ⚠ {reviewTotals.billedOverlap} previously billed txns detected (excluded from new debit)
                     </span>
                   )}
@@ -1124,7 +1124,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
               </div>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
                 <thead>
-                  <tr style={{ background: '#1e293b', color: '#94a3b8', textAlign: 'left' }}>
+                  <tr style={{ background: '#FFFFFF', color: '#6E6E73', textAlign: 'left' }}>
                     <th style={{ padding: '6px' }}>Buyer Name</th>
                     <th style={{ padding: '6px' }}>Selected Period</th>
                     <th style={{ padding: '6px' }}>Rule / Policy</th>
@@ -1145,7 +1145,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                     const prevOut = prevOutstandingByBuyerId[buyerId] ?? 0;
                     const overlapBills = Array.from(new Set(part.alreadyBilledRows.map((x) => `#${x.billedRef.billNo}`))).join(', ');
                     return (
-                      <tr key={cfg.buyer} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                      <tr key={cfg.buyer} style={{ borderBottom: '1px solid rgba(0, 0, 0, 0.04)' }}>
                         <td style={{ padding: '5px 6px', fontWeight: 600 }}>{cfg.buyer}</td>
                         <td style={{ padding: '5px 6px' }}>{part.periodLabel} ({part.monthsCount}m)</td>
                         <td style={{ padding: '5px 6px', color: resolved.isOneTimeCorrection ? '#fbbf24' : '#93c5fd' }}>
@@ -1154,9 +1154,9 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                         <td style={{ padding: '5px 6px', textAlign: 'right' }}>{qty.toFixed(2)}</td>
                         <td style={{ padding: '5px 6px', textAlign: 'right' }}>₹{comm.toFixed(2)}</td>
                         <td style={{ padding: '5px 6px', textAlign: 'right' }}>₹{gst.toFixed(2)}</td>
-                        <td style={{ padding: '5px 6px', textAlign: 'right', color: '#34d399', fontWeight: 700 }}>₹{payable.toFixed(2)}</td>
-                        <td style={{ padding: '5px 6px', textAlign: 'right', color: '#94a3b8' }}>₹{prevOut.toFixed(2)}</td>
-                        <td style={{ padding: '5px 6px', color: part.alreadyBilledRows.length > 0 ? '#fbbf24' : '#64748b' }}>
+                        <td style={{ padding: '5px 6px', textAlign: 'right', color: '#15803D', fontWeight: 700 }}>₹{payable.toFixed(2)}</td>
+                        <td style={{ padding: '5px 6px', textAlign: 'right', color: '#6E6E73' }}>₹{prevOut.toFixed(2)}</td>
+                        <td style={{ padding: '5px 6px', color: part.alreadyBilledRows.length > 0 ? '#fbbf24' : '#6E6E73' }}>
                           {part.alreadyBilledRows.length > 0
                             ? `${part.alreadyBilledRows.length} txns (${overlapBills})`
                             : 'None'}
@@ -1170,7 +1170,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
           ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
               <thead>
-                <tr style={{ background: '#1e293b', color: '#94a3b8', textAlign: 'left', position: 'sticky', top: 0, zIndex: 2 }}>
+                <tr style={{ background: '#FFFFFF', color: '#6E6E73', textAlign: 'left', position: 'sticky', top: 0, zIndex: 2 }}>
                   <th style={{ padding: '6px' }}>Select</th>
                   <th style={{ padding: '6px' }}>Buyer</th>
                   <th style={{ padding: '6px' }}>Paid Till</th>
@@ -1193,7 +1193,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                       key={cfg.buyer}
                       className="liquid-table-row-hover"
                       style={{
-                        borderBottom: '1px solid rgba(255,255,255,0.06)',
+                        borderBottom: '1px solid rgba(0, 0, 0, 0.04)',
                         background: resolved.isOneTimeCorrection ? 'rgba(245, 158, 11, 0.05)' : undefined,
                       }}
                     >
@@ -1206,14 +1206,14 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                       </td>
                       <td style={{ padding: '5px 6px' }}>
                         <div style={{ fontWeight: 600 }}>{cfg.buyer}</div>
-                        <div style={{ fontSize: '10.5px', color: '#94a3b8' }}>
+                        <div style={{ fontSize: '10.5px', color: '#6E6E73' }}>
                           Avail: {part.availableRangeLabel} · {part.monthsCount}m
                           {part.outOfRangeWarning && (
-                            <span style={{ color: '#f87171', marginLeft: '6px' }}>⚠ {part.outOfRangeWarning}</span>
+                            <span style={{ color: '#B91C1C', marginLeft: '6px' }}>⚠ {part.outOfRangeWarning}</span>
                           )}
                         </div>
                       </td>
-                      <td style={{ padding: '5px 6px', color: '#cbd5e1', fontSize: '11.5px' }}>
+                      <td style={{ padding: '5px 6px', color: '#52525B', fontSize: '11.5px' }}>
                         <div>{paidTill || '—'}</div>
                         {suggestedStart && (
                           <button
@@ -1230,7 +1230,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                               marginTop: '2px',
                               padding: '1px 5px',
                               fontSize: '10px',
-                              background: 'rgba(16,185,129,0.15)',
+                              background: '#ECFDF5',
                               color: '#6ee7b7',
                               border: '1px solid rgba(16,185,129,0.3)',
                               borderRadius: '3px',
@@ -1241,7 +1241,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                           </button>
                         )}
                       </td>
-                      <td style={{ padding: '5px 6px', color: '#cbd5e1', fontSize: '11.5px' }}>
+                      <td style={{ padding: '5px 6px', color: '#52525B', fontSize: '11.5px' }}>
                         {billedTill || 'Not recorded'}
                       </td>
                       <td style={{ padding: '5px 6px' }}>
@@ -1256,7 +1256,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                                 toYear: cfg.toYear,
                               })
                             }
-                            style={{ background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: '4px', padding: '2px' }}
+                            style={{ background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px', padding: '2px' }}
                           >
                             {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m.slice(0, 3)}</option>)}
                           </select>
@@ -1270,7 +1270,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                                 toYear: cfg.toYear,
                               })
                             }
-                            style={{ background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: '4px', padding: '2px' }}
+                            style={{ background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px', padding: '2px' }}
                           >
                             {yearsList.map((y) => <option key={y} value={y}>{y}</option>)}
                           </select>
@@ -1288,7 +1288,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                                 toYear: cfg.toYear,
                               })
                             }
-                            style={{ background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: '4px', padding: '2px' }}
+                            style={{ background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px', padding: '2px' }}
                           >
                             {MONTH_NAMES.map((m, i) => <option key={m} value={i + 1}>{m.slice(0, 3)}</option>)}
                           </select>
@@ -1302,7 +1302,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                                 toYear: Number(e.target.value),
                               })
                             }
-                            style={{ background: '#1e293b', color: '#fff', border: '1px solid #334155', borderRadius: '4px', padding: '2px' }}
+                            style={{ background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7', borderRadius: '4px', padding: '2px' }}
                           >
                             {yearsList.map((y) => <option key={y} value={y}>{y}</option>)}
                           </select>
@@ -1334,13 +1334,13 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                           {resolved.ruleLabel}
                         </span>
                         {resolved.nextDueLabel && (
-                          <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '2px' }}>
+                          <div style={{ fontSize: '10px', color: '#6E6E73', marginTop: '2px' }}>
                             Next due: {resolved.nextDueLabel}
                           </div>
                         )}
                       </td>
                       <td style={{ padding: '5px 6px', textAlign: 'right' }}>{qty.toFixed(2)}</td>
-                      <td style={{ padding: '5px 6px', textAlign: 'right', color: '#fbbf24', fontWeight: 700 }}>₹{comm.toFixed(2)}</td>
+                      <td style={{ padding: '5px 6px', textAlign: 'right', color: '#B45309', fontWeight: 700 }}>₹{comm.toFixed(2)}</td>
                       <td style={{ padding: '5px 6px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                           <span
@@ -1366,9 +1366,9 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
                             style={{
                               padding: '2px 6px',
                               borderRadius: '4px',
-                              background: '#334155',
-                              color: '#fff',
-                              border: 'none',
+                              background: '#EAEAEF',
+                              color: '#1D1D1F',
+                              border: '1px solid #D2D2D7',
                               fontSize: '10.5px',
                               cursor: 'pointer',
                             }}
@@ -1389,8 +1389,8 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
         <div
           style={{
             padding: '0.85rem 1.25rem',
-            background: '#1e293b',
-            borderTop: '1px solid #334155',
+            background: '#FFFFFF',
+            borderTop: '1px solid #EAEAEF',
             display: 'flex',
             flexWrap: 'wrap',
             justifyContent: 'space-between',
@@ -1398,7 +1398,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
             gap: '0.5rem',
           }}
         >
-          <span style={{ color: '#93c5fd', fontWeight: 600 }}>
+          <span style={{ color: '#1D4ED8', fontWeight: 600 }}>
             {busyMessage || `${selectedEntries.length} buyer(s) ready · Total ₹${reviewTotals.payable.toFixed(2)}`}
           </span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
@@ -1422,7 +1422,7 @@ export const CrossCycleMergeModal: React.FC<CrossCycleMergeModalProps> = ({
       </div>
 
       {previewPdfUrl && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 1500, background: 'rgba(2,6,23,0.9)', display: 'flex', flexDirection: 'column', padding: '1rem' }}>
+        <div style={{ position: 'fixed', inset: 0, zIndex: 1500, background: 'rgba(29, 29, 31, 0.30)', display: 'flex', flexDirection: 'column', padding: '1rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', color: '#fff' }}>
             <strong>{previewTitle}</strong>
             <button type="button" onClick={() => { URL.revokeObjectURL(previewPdfUrl); setPreviewPdfUrl(null); }} style={{ padding: '6px 14px', borderRadius: '6px', background: '#dc2626', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>

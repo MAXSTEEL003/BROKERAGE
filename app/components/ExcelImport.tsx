@@ -244,7 +244,7 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
             marginTop: '0.85rem',
             padding: '0.95rem 1.05rem',
             borderRadius: '12px',
-            color: '#f8fafc',
+            color: '#1D1D1F',
             fontSize: '12.5px',
             textAlign: 'left',
             display: 'flex',
@@ -265,14 +265,14 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
                     selectedSheets: pendingUpload.sheetSummaries.map((s) => s.sheetName),
                   })
                 }
-                style={{ padding: '3px 8px', borderRadius: '4px', background: '#334155', color: '#e2e8f0', border: 'none', fontSize: '11px', cursor: 'pointer' }}
+                style={{ padding: '3px 8px', borderRadius: '4px', background: '#EAEAEF', color: '#1D1D1F', border: '1px solid #D2D2D7', fontSize: '11px', cursor: 'pointer' }}
               >
                 Select All
               </button>
               <button
                 type="button"
                 onClick={() => setPendingUpload({ ...pendingUpload, selectedSheets: [] })}
-                style={{ padding: '3px 8px', borderRadius: '4px', background: '#334155', color: '#e2e8f0', border: 'none', fontSize: '11px', cursor: 'pointer' }}
+                style={{ padding: '3px 8px', borderRadius: '4px', background: '#EAEAEF', color: '#1D1D1F', border: '1px solid #D2D2D7', fontSize: '11px', cursor: 'pointer' }}
               >
                 Deselect All
               </button>
@@ -311,7 +311,7 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
                     />
                     {sheet.sheetName}
                   </span>
-                  <span style={{ fontSize: '11.5px', color: '#94a3b8' }}>
+                  <span style={{ fontSize: '11.5px', color: '#6E6E73' }}>
                     {sheet.totalRows} rows ({sheet.inPeriodRows} in {activeCycle.shortLabel}) · Dates:{' '}
                     {sheet.detectedMinDate && sheet.detectedMaxDate
                       ? `${sheet.detectedMinDate} to ${sheet.detectedMaxDate}`
@@ -323,8 +323,8 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
           </div>
 
           {/* Date-based import filter */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', background: '#0f172a', padding: '0.65rem', borderRadius: '6px', border: '1px solid #334155' }}>
-            <div style={{ fontWeight: 700, color: '#93c5fd' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', background: '#F5F5F7', padding: '0.65rem', borderRadius: '6px', border: '1px solid #EAEAEF' }}>
+            <div style={{ fontWeight: 700, color: '#1D4ED8' }}>
               Date Selection (within {activeCycle.periodLabel})
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem' }}>
@@ -366,12 +366,12 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
             {dateFilter.mode === 'months' && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '4px' }}>
                 {filteredPreview.availableMonths.length === 0 ? (
-                  <span style={{ color: '#94a3b8' }}>No valid in-period months detected in selected sheets.</span>
+                  <span style={{ color: '#6E6E73' }}>No valid in-period months detected in selected sheets.</span>
                 ) : (
                   filteredPreview.availableMonths.map((m) => {
                     const checked = dateFilter.selectedMonths.includes(m);
                     return (
-                      <label key={m} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#1e293b', padding: '3px 8px', borderRadius: '4px', cursor: 'pointer' }}>
+                      <label key={m} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#FFFFFF', padding: '3px 8px', borderRadius: '4px', cursor: 'pointer' }}>
                         <input
                           type="checkbox"
                           checked={checked}
@@ -396,14 +396,14 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
                   type="date"
                   value={dateFilter.customFrom || ''}
                   onChange={(e) => setDateFilter({ ...dateFilter, customFrom: e.target.value })}
-                  style={{ padding: '4px 8px', borderRadius: '5px', background: '#1e293b', color: '#fff', border: '1px solid #334155' }}
+                  style={{ padding: '4px 8px', borderRadius: '5px', background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7' }}
                 />
                 <span>to</span>
                 <input
                   type="date"
                   value={dateFilter.customTo || ''}
                   onChange={(e) => setDateFilter({ ...dateFilter, customTo: e.target.value })}
-                  style={{ padding: '4px 8px', borderRadius: '5px', background: '#1e293b', color: '#fff', border: '1px solid #334155' }}
+                  style={{ padding: '4px 8px', borderRadius: '5px', background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7' }}
                 />
               </div>
             )}
@@ -411,24 +411,24 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
 
           {/* Summary counts */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem' }}>
-            <span style={{ color: '#34d399' }}>Ready to Import: <strong>{filteredPreview.deduplicatedRows.length}</strong></span>
-            <span style={{ color: '#fbbf24' }}>Out-of-Period (excluded): <strong>{filteredPreview.outOfPeriodRows.length}</strong></span>
-            <span style={{ color: '#f87171' }}>Invalid Dates (flagged): <strong>{filteredPreview.invalidDateRows.length}</strong></span>
-            <span style={{ color: '#94a3b8' }}>Duplicates Skipped: <strong>{filteredPreview.duplicateRows.length}</strong></span>
+            <span style={{ color: '#15803D' }}>Ready to Import: <strong>{filteredPreview.deduplicatedRows.length}</strong></span>
+            <span style={{ color: '#B45309' }}>Out-of-Period (excluded): <strong>{filteredPreview.outOfPeriodRows.length}</strong></span>
+            <span style={{ color: '#B91C1C' }}>Invalid Dates (flagged): <strong>{filteredPreview.invalidDateRows.length}</strong></span>
+            <span style={{ color: '#6E6E73' }}>Duplicates Skipped: <strong>{filteredPreview.duplicateRows.length}</strong></span>
             {filteredPreview.excludedByDateFilterCount > 0 && (
-              <span style={{ color: '#93c5fd' }}>Filtered by Date Selection: <strong>{filteredPreview.excludedByDateFilterCount}</strong></span>
+              <span style={{ color: '#1D4ED8' }}>Filtered by Date Selection: <strong>{filteredPreview.excludedByDateFilterCount}</strong></span>
             )}
           </div>
 
           {(filteredPreview.outOfPeriodRows.length > 0 || filteredPreview.invalidDateRows.length > 0) && (
             <div style={{ maxHeight: '110px', overflowY: 'auto', background: '#020617', padding: '0.5rem', borderRadius: '6px', fontSize: '11px' }}>
               {filteredPreview.outOfPeriodRows.slice(0, 8).map((r, i) => (
-                <div key={`oop_${i}`} style={{ color: '#fbbf24' }}>
+                <div key={`oop_${i}`} style={{ color: '#B45309' }}>
                   [Out of Period · {r.__sheetName}] Date: {formatDisplayDate(r['DATE'] || r['Date'])} | Buyer: {r['BUYER NAME'] || '-'}
                 </div>
               ))}
               {filteredPreview.invalidDateRows.slice(0, 8).map((r, i) => (
-                <div key={`inv_${i}`} style={{ color: '#f87171' }}>
+                <div key={`inv_${i}`} style={{ color: '#B91C1C' }}>
                   [Invalid Date · {r.__sheetName}] Raw: &quot;{String(r['DATE'] || r['Date'] || '')}&quot; | Buyer: {r['BUYER NAME'] || '-'}
                 </div>
               ))}
@@ -436,7 +436,7 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
           )}
 
           {existingTransactions.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', paddingTop: '0.25rem', borderTop: '1px solid #334155' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', paddingTop: '0.25rem', borderTop: '1px solid #EAEAEF' }}>
               <div style={{ fontWeight: 600 }}>
                 This cycle already has {existingTransactions.length} transactions:
               </div>
@@ -450,7 +450,7 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
                   />
                   Append new rows (recommended)
                 </label>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', color: '#fca5a5' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', color: '#B91C1C' }}>
                   <input
                     type="radio"
                     name="importMode"
@@ -461,7 +461,7 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
                 </label>
               </div>
               {importMode === 'replace' && (
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#f87171', fontSize: '12px', cursor: 'pointer' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#B91C1C', fontSize: '12px', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={confirmReplaceChecked}

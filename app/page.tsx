@@ -7,14 +7,14 @@ import LoginScreen from './components/LoginScreen';
 import TejasLogo from './components/TejasLogo';
 
 const PanelSkeleton = () => (
-  <div className="glass-section-card" style={{ padding: '1.25rem', color: '#94a3b8', fontSize: '12.5px' }}>
+  <div className="glass-section-card" style={{ padding: '1.25rem', color: '#6E6E73', fontSize: '12.5px' }}>
     Loading view...
   </div>
 );
 
 const ExcelImport = dynamic(() => import('./components/ExcelImport'), {
   ssr: false,
-  loading: () => <div style={{ fontSize: '12px', color: '#94a3b8', padding: '0.5rem 0' }}>Loading importer...</div>,
+  loading: () => <div style={{ fontSize: '12px', color: '#6E6E73', padding: '0.5rem 0' }}>Loading importer...</div>,
 });
 const FilterControls = dynamic(() => import('./components/FilterControls'), {
   ssr: false,
@@ -1161,7 +1161,7 @@ export default function Home() {
       <div className="workspace-shell">
         <div className="glass-section-card" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '3rem' }}>
           <TejasLogo size="lg" showText subtitle="Brokerage Management" centered />
-          <p style={{ color: '#A1A1AA', marginTop: '1rem' }}>Checking authentication...</p>
+          <p style={{ color: '#6E6E73', marginTop: '1rem' }}>Checking authentication...</p>
         </div>
       </div>
     );
@@ -1208,18 +1208,18 @@ export default function Home() {
 
         <div className="workspace-sidebar-footer">
           {isClient && (
-            <div style={{ fontSize: '11.5px', color: '#94a3b8', lineHeight: 1.4 }}>
-              <div style={{ color: '#64748b', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            <div style={{ fontSize: '11.5px', color: '#6E6E73', lineHeight: 1.4 }}>
+              <div style={{ color: '#6E6E73', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 Active Cycle
               </div>
-              <div style={{ color: '#e2e8f0', fontWeight: 700, marginTop: '2px' }}>{activeCycle.name}</div>
-              <div style={{ color: '#34d399', fontSize: '11px' }}>{excelData.length} transactions</div>
+              <div style={{ color: '#1D1D1F', fontWeight: 700, marginTop: '2px' }}>{activeCycle.name}</div>
+              <div style={{ color: '#15803D', fontSize: '11px' }}>{excelData.length} transactions</div>
             </div>
           )}
 
           {isClient && authUser && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
-              <div style={{ fontSize: '11px', color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <div style={{ fontSize: '11px', color: '#6E6E73', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {authUser.email}
               </div>
               <button
@@ -1239,12 +1239,12 @@ export default function Home() {
       <main className="workspace-main">
         <div className="workspace-topbar liquid-enter">
           <div>
-            <div style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
+            <div style={{ fontSize: '15px', fontWeight: 700, color: '#1D1D1F' }}>
               {activeViewTab === 'collection'
                 ? 'Collection Status & Brokerage Due List'
                 : 'Brokerage Calculator & Bill Generation'}
             </div>
-            <div style={{ fontSize: '11.5px', color: '#94a3b8' }}>
+            <div style={{ fontSize: '11.5px', color: '#6E6E73' }}>
               {activeCycle.periodLabel} · {calculationSide === 'buyer' ? 'Buyer Side' : 'Miller Side'}
             </div>
           </div>
@@ -1303,10 +1303,10 @@ export default function Home() {
 
             {showCompanySettings && (
               <section className="glass-section-card liquid-enter" style={{ padding: '1.25rem 1.4rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.75rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid rgba(0, 0, 0, 0.04)', paddingBottom: '0.75rem' }}>
                   <div>
-                    <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#93c5fd' }}>Company &amp; PDF Settings</h2>
-                    <p style={{ margin: '2px 0 0', fontSize: '11.5px', color: '#94a3b8' }}>
+                    <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#1D4ED8' }}>Company &amp; PDF Settings</h2>
+                    <p style={{ margin: '2px 0 0', fontSize: '11.5px', color: '#6E6E73' }}>
                       Persists independently of Excel uploads and billing cycles.
                     </p>
                   </div>
@@ -1385,11 +1385,11 @@ export default function Home() {
                   </div>
 
                   {/* QR & GST PDF Options */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', paddingTop: '0.5rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', paddingTop: '0.5rem', borderTop: '1px solid rgba(0, 0, 0, 0.04)' }}>
                     <div>
                       <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>QR Code Settings</p>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: '#f1f5f9' }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: '#1D1D1F' }}>
                           <input
                             type="checkbox"
                             checked={showQRCode}
@@ -1427,7 +1427,7 @@ export default function Home() {
                                 <img
                                   src={customQRImage}
                                   alt="Custom QR Preview"
-                                  style={{ width: '36px', height: '36px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.2)', objectFit: 'cover' }}
+                                  style={{ width: '36px', height: '36px', borderRadius: '6px', border: '1px solid #D2D2D7', objectFit: 'cover' }}
                                 />
                                 <button
                                   type="button"
@@ -1457,7 +1457,7 @@ export default function Home() {
                         >
                           GST Amount &amp; Total After GST: {showGstInPdf ? 'ON' : 'OFF'}
                         </button>
-                        <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                        <span style={{ fontSize: '0.8rem', color: '#6E6E73' }}>
                           {showGstInPdf
                             ? '18% GST Amount & Total After GST will be included in PDF'
                             : '18% GST Amount & Total After GST will be hidden in PDF'}
@@ -1493,7 +1493,7 @@ export default function Home() {
                   <section className="glass-section-card">
                     <div className="glass-section-title">
                       <span>Excel Data Source</span>
-                      <span style={{ fontSize: '11px', color: '#34d399', textTransform: 'none' }}>
+                      <span style={{ fontSize: '11px', color: '#15803D', textTransform: 'none' }}>
                         {excelData.length} rows
                       </span>
                     </div>
@@ -1545,10 +1545,10 @@ export default function Home() {
                         }}
                       >
                         <span style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>📦 Total Quantity</span>
-                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#f8fafc', marginTop: '4px' }}>
-                          {totalQuantity.toFixed(2)} <span style={{ fontSize: '12px', fontWeight: 600, color: '#94a3b8' }}>qtl</span>
+                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#1D1D1F', marginTop: '4px' }}>
+                          {totalQuantity.toFixed(2)} <span style={{ fontSize: '12px', fontWeight: 600, color: '#6E6E73' }}>qtl</span>
                         </div>
-                        <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
+                        <span style={{ fontSize: '10.5px', color: '#6E6E73', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
                       </div>
 
                       <div
@@ -1561,11 +1561,11 @@ export default function Home() {
                           boxShadow: 'inset 0 1px 0 rgba(167, 243, 208, 0.25), 0 10px 24px -10px rgba(16, 185, 129, 0.22)',
                         }}
                       >
-                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 Total Net Amount</span>
-                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#34d399', marginTop: '4px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#15803D', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 Total Net Amount</span>
+                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#15803D', marginTop: '4px' }}>
                           ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
-                        <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
+                        <span style={{ fontSize: '10.5px', color: '#6E6E73', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
                       </div>
 
                       <div
@@ -1578,11 +1578,11 @@ export default function Home() {
                           boxShadow: 'inset 0 1px 0 rgba(253, 230, 138, 0.25), 0 10px 24px -10px rgba(251, 191, 36, 0.22)',
                         }}
                       >
-                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💵 Total Commission</span>
-                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fbbf24', marginTop: '4px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#B45309', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💵 Total Commission</span>
+                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#B45309', marginTop: '4px' }}>
                           ₹{totalCommission.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
-                        <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
+                        <span style={{ fontSize: '10.5px', color: '#6E6E73', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
                       </div>
                     </div>
                   )}
@@ -1592,10 +1592,10 @@ export default function Home() {
                 <div className="calculator-stage">
                   {excelData.length === 0 ? (
                     <div className="glass-section-card" style={{ textAlign: 'center', padding: '2.5rem 1.5rem' }}>
-                      <div style={{ fontSize: '15px', fontWeight: 700, color: '#e2e8f0' }}>
+                      <div style={{ fontSize: '15px', fontWeight: 700, color: '#1D1D1F' }}>
                         No transactions loaded in {activeCycle.name}
                       </div>
-                      <div style={{ fontSize: '12.5px', color: '#94a3b8', marginTop: '6px' }}>
+                      <div style={{ fontSize: '12.5px', color: '#6E6E73', marginTop: '6px' }}>
                         Upload an Excel workbook on the left or switch billing cycles above to view calculations and generate PDFs.
                       </div>
                     </div>

@@ -184,7 +184,7 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
           maxWidth: '840px',
           maxHeight: '90vh',
           overflowY: 'auto',
-          color: '#f8fafc',
+          color: '#1D1D1F',
           fontSize: '12.5px',
           display: 'flex',
           flexDirection: 'column',
@@ -196,7 +196,7 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
             <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
               Re-upload / Edit Import (v{(targetBatch.version || 1) + 1})
             </h3>
-            <div style={{ fontSize: '11.5px', color: '#94a3b8' }}>
+            <div style={{ fontSize: '11.5px', color: '#6E6E73' }}>
               Original: <strong>{targetBatch.fileName}</strong> · Sheets: {(targetBatch.sheetNames || []).join(', ')} · Uploaded: {formatKolkataTimestamp(targetBatch.importedAt)}
             </div>
           </div>
@@ -228,14 +228,14 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
           />
         </div>
 
-        {error && <div style={{ color: '#f87171', fontWeight: 600 }}>{error}</div>}
+        {error && <div style={{ color: '#B91C1C', fontWeight: 600 }}>{error}</div>}
 
         {parsedFile && filteredSelection && reconciliation && (
           <>
             {/* Flexible Worksheet Selection */}
-            <div style={{ background: '#0f172a', padding: '0.65rem', borderRadius: '8px', border: '1px solid #334155' }}>
+            <div style={{ background: '#F5F5F7', padding: '0.65rem', borderRadius: '8px', border: '1px solid #EAEAEF' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.45rem' }}>
-                <strong style={{ color: '#93c5fd' }}>Select Worksheets</strong>
+                <strong style={{ color: '#1D4ED8' }}>Select Worksheets</strong>
                 <div style={{ display: 'flex', gap: '0.4rem' }}>
                   <button
                     type="button"
@@ -245,14 +245,14 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
                         selectedSheets: parsedFile.sheetSummaries.map((s) => s.sheetName),
                       })
                     }
-                    style={{ padding: '3px 8px', borderRadius: '4px', background: '#334155', color: '#e2e8f0', border: 'none', fontSize: '11px', cursor: 'pointer' }}
+                    style={{ padding: '3px 8px', borderRadius: '4px', background: '#EAEAEF', color: '#1D1D1F', border: '1px solid #D2D2D7', fontSize: '11px', cursor: 'pointer' }}
                   >
                     Select All
                   </button>
                   <button
                     type="button"
                     onClick={() => setParsedFile({ ...parsedFile, selectedSheets: [] })}
-                    style={{ padding: '3px 8px', borderRadius: '4px', background: '#334155', color: '#e2e8f0', border: 'none', fontSize: '11px', cursor: 'pointer' }}
+                    style={{ padding: '3px 8px', borderRadius: '4px', background: '#EAEAEF', color: '#1D1D1F', border: '1px solid #D2D2D7', fontSize: '11px', cursor: 'pointer' }}
                   >
                     Deselect All
                   </button>
@@ -287,7 +287,7 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
                         />
                         {sheet.sheetName}
                       </span>
-                      <span style={{ fontSize: '11px', color: '#94a3b8' }}>
+                      <span style={{ fontSize: '11px', color: '#6E6E73' }}>
                         {sheet.totalRows} rows ({sheet.inPeriodRows} in {activeCycle.shortLabel}) · Dates:{' '}
                         {sheet.detectedMinDate && sheet.detectedMaxDate
                           ? `${sheet.detectedMinDate} to ${sheet.detectedMaxDate}`
@@ -300,8 +300,8 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
             </div>
 
             {/* Date-based Selection */}
-            <div style={{ background: '#0f172a', padding: '0.65rem', borderRadius: '8px', border: '1px solid #334155', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-              <strong style={{ color: '#93c5fd' }}>Date Selection (within {activeCycle.periodLabel})</strong>
+            <div style={{ background: '#F5F5F7', padding: '0.65rem', borderRadius: '8px', border: '1px solid #EAEAEF', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              <strong style={{ color: '#1D4ED8' }}>Date Selection (within {activeCycle.periodLabel})</strong>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem' }}>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}>
                   <input
@@ -340,7 +340,7 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
               {dateFilter.mode === 'months' && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                   {filteredSelection.availableMonths.map((m) => (
-                    <label key={m} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#1e293b', padding: '3px 8px', borderRadius: '4px', cursor: 'pointer' }}>
+                    <label key={m} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#FFFFFF', padding: '3px 8px', borderRadius: '4px', cursor: 'pointer' }}>
                       <input
                         type="checkbox"
                         checked={dateFilter.selectedMonths.includes(m)}
@@ -358,38 +358,38 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
               )}
               {dateFilter.mode === 'custom' && (
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <input type="date" value={dateFilter.customFrom || ''} onChange={(e) => setDateFilter({ ...dateFilter, customFrom: e.target.value })} style={{ padding: '4px 8px', borderRadius: '5px', background: '#1e293b', color: '#fff', border: '1px solid #334155' }} />
+                  <input type="date" value={dateFilter.customFrom || ''} onChange={(e) => setDateFilter({ ...dateFilter, customFrom: e.target.value })} style={{ padding: '4px 8px', borderRadius: '5px', background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7' }} />
                   <span>to</span>
-                  <input type="date" value={dateFilter.customTo || ''} onChange={(e) => setDateFilter({ ...dateFilter, customTo: e.target.value })} style={{ padding: '4px 8px', borderRadius: '5px', background: '#1e293b', color: '#fff', border: '1px solid #334155' }} />
+                  <input type="date" value={dateFilter.customTo || ''} onChange={(e) => setDateFilter({ ...dateFilter, customTo: e.target.value })} style={{ padding: '4px 8px', borderRadius: '5px', background: '#FFFFFF', color: '#1D1D1F', border: '1px solid #D2D2D7' }} />
                 </div>
               )}
             </div>
 
             {/* Confirmation Summary */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '0.5rem' }}>
-              <div style={{ background: '#0f172a', padding: '0.55rem 0.75rem', borderRadius: '6px' }}>
-                <div style={{ fontSize: '11px', color: '#94a3b8' }}>Existing / Updated</div>
+              <div style={{ background: '#F5F5F7', padding: '0.55rem 0.75rem', borderRadius: '6px' }}>
+                <div style={{ fontSize: '11px', color: '#6E6E73' }}>Existing / Updated</div>
                 <strong>{reconciliation.originalCount} → {reconciliation.updatedCount}</strong>
               </div>
-              <div style={{ background: '#0f172a', padding: '0.55rem 0.75rem', borderRadius: '6px' }}>
-                <div style={{ fontSize: '11px', color: '#34d399' }}>New Entries</div>
-                <strong style={{ color: '#34d399' }}>{reconciliation.addedRows.length}</strong>
+              <div style={{ background: '#F5F5F7', padding: '0.55rem 0.75rem', borderRadius: '6px' }}>
+                <div style={{ fontSize: '11px', color: '#15803D' }}>New Entries</div>
+                <strong style={{ color: '#15803D' }}>{reconciliation.addedRows.length}</strong>
               </div>
-              <div style={{ background: '#0f172a', padding: '0.55rem 0.75rem', borderRadius: '6px' }}>
-                <div style={{ fontSize: '11px', color: '#60a5fa' }}>Modified</div>
-                <strong style={{ color: '#60a5fa' }}>{reconciliation.modifiedItems.length}</strong>
+              <div style={{ background: '#F5F5F7', padding: '0.55rem 0.75rem', borderRadius: '6px' }}>
+                <div style={{ fontSize: '11px', color: '#1D4ED8' }}>Modified</div>
+                <strong style={{ color: '#1D4ED8' }}>{reconciliation.modifiedItems.length}</strong>
               </div>
-              <div style={{ background: '#0f172a', padding: '0.55rem 0.75rem', borderRadius: '6px' }}>
-                <div style={{ fontSize: '11px', color: '#fbbf24' }}>Excluded</div>
-                <strong style={{ color: '#fbbf24' }}>{reconciliation.missingItems.length}</strong>
+              <div style={{ background: '#F5F5F7', padding: '0.55rem 0.75rem', borderRadius: '6px' }}>
+                <div style={{ fontSize: '11px', color: '#B45309' }}>Excluded</div>
+                <strong style={{ color: '#B45309' }}>{reconciliation.missingItems.length}</strong>
               </div>
-              <div style={{ background: '#0f172a', padding: '0.55rem 0.75rem', borderRadius: '6px' }}>
-                <div style={{ fontSize: '11px', color: '#f87171' }}>Ambiguous</div>
-                <strong style={{ color: '#f87171' }}>{reconciliation.ambiguousItems.length}</strong>
+              <div style={{ background: '#F5F5F7', padding: '0.55rem 0.75rem', borderRadius: '6px' }}>
+                <div style={{ fontSize: '11px', color: '#B91C1C' }}>Ambiguous</div>
+                <strong style={{ color: '#B91C1C' }}>{reconciliation.ambiguousItems.length}</strong>
               </div>
             </div>
 
-            <div style={{ background: '#0f172a', padding: '0.65rem 0.85rem', borderRadius: '8px', display: 'flex', flexWrap: 'wrap', gap: '1rem', fontSize: '12px' }}>
+            <div style={{ background: '#F5F5F7', padding: '0.65rem 0.85rem', borderRadius: '8px', display: 'flex', flexWrap: 'wrap', gap: '1rem', fontSize: '12px' }}>
               <span>Selected Sheets: <strong>{parsedFile.selectedSheets.join(', ') || 'None'}</strong></span>
               <span>Date Range: <strong>{dateRangeLabel}</strong></span>
               <span>Qty Total: <strong>{reconciliation.previousQtyTotal.toFixed(2)} → {reconciliation.updatedQtyTotal.toFixed(2)} qtl</strong></span>
@@ -397,10 +397,10 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
             </div>
 
             {reconciliation.modifiedItems.length > 0 && (
-              <div style={{ maxHeight: '160px', overflowY: 'auto', border: '1px solid #334155', borderRadius: '6px' }}>
+              <div style={{ maxHeight: '160px', overflowY: 'auto', border: '1px solid #EAEAEF', borderRadius: '6px' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
                   <thead>
-                    <tr style={{ background: '#0f172a', color: '#94a3b8', textAlign: 'left' }}>
+                    <tr style={{ background: '#F5F5F7', color: '#6E6E73', textAlign: 'left' }}>
                       <th style={{ padding: '6px' }}>Buyer / Date / Bill</th>
                       <th style={{ padding: '6px' }}>Old</th>
                       <th style={{ padding: '6px' }}>New</th>
@@ -409,9 +409,9 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
                   </thead>
                   <tbody>
                     {reconciliation.modifiedItems.map((m) => (
-                      <tr key={m.txId} style={{ borderTop: '1px solid #334155' }}>
+                      <tr key={m.txId} style={{ borderTop: '1px solid #EAEAEF' }}>
                         <td style={{ padding: '6px' }}>{m.diff.buyer} ({m.diff.date}) #{m.diff.billNo || '-'}</td>
-                        <td style={{ padding: '6px', color: '#fca5a5' }}>{m.diff.oldValues.quantity} qtl · ₹{m.diff.oldValues.amount.toFixed(2)}</td>
+                        <td style={{ padding: '6px', color: '#B91C1C' }}>{m.diff.oldValues.quantity} qtl · ₹{m.diff.oldValues.amount.toFixed(2)}</td>
                         <td style={{ padding: '6px', color: '#6ee7b7' }}>{m.diff.newValues.quantity} qtl · ₹{m.diff.newValues.amount.toFixed(2)}</td>
                         <td style={{ padding: '6px' }}>{m.isBilled && m.billedRef ? `Bill #${m.billedRef.billNo} (Protected)` : 'Unbilled'}</td>
                       </tr>
@@ -422,7 +422,7 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
             )}
 
             {reconciliation.affectedBills.length > 0 && (
-              <div style={{ background: 'rgba(217, 119, 6, 0.15)', border: '1px solid rgba(251, 191, 36, 0.45)', borderRadius: '8px', padding: '0.65rem', color: '#fde68a' }}>
+              <div style={{ background: 'rgba(217, 119, 6, 0.15)', border: '1px solid rgba(251, 191, 36, 0.45)', borderRadius: '8px', padding: '0.65rem', color: '#92400E' }}>
                 <strong>Protected Finalized Bills ({reconciliation.affectedBills.length}):</strong>{' '}
                 {reconciliation.affectedBills.map((b) => `Bill #${b.billNo} (${b.partyName}, diff ${b.brokerageDiff >= 0 ? '+' : ''}₹${b.brokerageDiff.toFixed(2)})`).join('; ')}.
                 Original bills, ledger entries, and payments will be preserved and flagged for review.

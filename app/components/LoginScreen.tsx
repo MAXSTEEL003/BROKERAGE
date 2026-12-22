@@ -62,14 +62,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
     <div
       style={{
         minHeight: '100vh',
-        backgroundColor: '#080808',
-        backgroundImage:
-          'radial-gradient(880px 520px at 18% 12%, rgba(230, 0, 18, 0.15), transparent 60%), radial-gradient(760px 460px at 85% 88%, rgba(165, 0, 13, 0.1), transparent 58%)',
+        backgroundColor: '#F5F5F7',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '1.5rem',
-        fontFamily: "'Source Sans 3', 'Source Sans Pro', -apple-system, BlinkMacSystemFont, sans-serif",
+        fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Source Sans 3', sans-serif",
       }}
     >
       <div
@@ -77,9 +75,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
         style={{
           width: '100%',
           maxWidth: '420px',
-          borderRadius: '22px',
-          padding: '2.25rem 2.1rem',
-          color: '#F5F5F7',
+          borderRadius: '14px',
+          padding: '2.25rem 2rem',
+          color: '#1D1D1F',
+          boxShadow: '0 8px 28px rgba(0, 0, 0, 0.08)',
         }}
       >
         <div style={{ marginBottom: '1.75rem' }}>
@@ -87,7 +86,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12.5px', fontWeight: 600, color: '#cbd5e1' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#52525B' }}>
             Email
             <input
               type="email"
@@ -97,18 +96,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
               onChange={(e) => setEmail(e.target.value)}
               placeholder="admin@example.com"
               style={{
-                padding: '10px 12px',
+                padding: '9px 12px',
                 borderRadius: '8px',
-                border: '1px solid #334155',
-                background: '#0f172a',
-                color: '#f8fafc',
-                fontSize: '14px',
+                border: '1px solid #D2D2D7',
+                background: '#FFFFFF',
+                color: '#1D1D1F',
+                fontSize: '13.5px',
                 outline: 'none',
               }}
             />
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12.5px', fontWeight: 600, color: '#cbd5e1' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#52525B' }}>
             Password
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <input
@@ -120,12 +119,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
                 placeholder="Enter password"
                 style={{
                   width: '100%',
-                  padding: '10px 64px 10px 12px',
+                  padding: '9px 64px 9px 12px',
                   borderRadius: '8px',
-                  border: '1px solid #334155',
-                  background: '#0f172a',
-                  color: '#f8fafc',
-                  fontSize: '14px',
+                  border: '1px solid #D2D2D7',
+                  background: '#FFFFFF',
+                  color: '#1D1D1F',
+                  fontSize: '13.5px',
                   outline: 'none',
                 }}
               />
@@ -137,7 +136,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
                   right: '8px',
                   background: 'transparent',
                   border: 'none',
-                  color: '#93c5fd',
+                  color: '#E60012',
                   fontSize: '12px',
                   fontWeight: 600,
                   cursor: 'pointer',
@@ -153,9 +152,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ externalError }) => {
             <div
               role="alert"
               style={{
-                background: 'rgba(239, 68, 68, 0.14)',
-                border: '1px solid rgba(248, 113, 113, 0.4)',
-                color: '#fca5a5',
+                background: '#FEF2F2',
+                border: '1px solid #FECACA',
+                color: '#B91C1C',
                 padding: '8px 12px',
                 borderRadius: '8px',
                 fontSize: '12.5px',

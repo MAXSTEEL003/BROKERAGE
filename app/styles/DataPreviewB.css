@@ -1,247 +1,213 @@
-/* Enhanced DataPreview Styles for Buyer Side View */
+/* DataPreviewB.css — Stitch 2.0 Light Apple Numbers Sheet Styling (Buyer Side) */
 
 .data-preview {
-  background: rgba(21, 21, 24, 0.94);
-  border-radius: 16px;
-  padding: 2rem;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
-  color: #f1f5f9;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  margin-bottom: 2rem;
+  background: #FFFFFF;
+  border-radius: 10px;
+  padding: 1.15rem 1.25rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  color: #1D1D1F;
+  border: 1px solid #D2D2D7;
+  margin-bottom: 1rem;
 }
 
 .preview-header {
-  margin-bottom: 1.75rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  padding-bottom: 1.25rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid #EAEAEF;
+  padding-bottom: 0.8rem;
 }
 
 .preview-header .header-title {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  color: #f1f5f9;
+  color: #1D1D1F;
   flex-wrap: wrap;
-  gap: 1.25rem;
+  gap: 0.75rem;
 }
 
 .preview-header h3 {
   margin: 0;
-  font-size: 1.4rem;
-  font-weight: 800;
-  color: #f8fafc;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #1D1D1F;
   display: flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: 0.45rem;
   letter-spacing: -0.01em;
-}
-
-.preview-header h3::before {
-  content: '👤';
-  font-size: 1.25rem;
 }
 
 /* Buyer & Location Badges */
 .buyer-info {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  background: rgba(15, 23, 42, 0.8);
-  padding: 0.625rem 1.25rem;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
+  gap: 0.85rem;
+  background: #F5F5F7;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid #D2D2D7;
   flex-wrap: wrap;
 }
 
 .buyer-info p {
   margin: 0;
-  color: #94a3b8;
-  font-size: 0.84rem;
+  color: #6E6E73;
+  font-size: 11px;
   font-weight: 600;
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.3rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 .buyer-info strong {
-  color: #60a5fa;
+  color: #1D1D1F;
   font-weight: 700;
-  font-size: 0.9375rem;
+  font-size: 12.5px;
   text-transform: none;
 }
 
 /* Action Buttons */
 .export-button {
-  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-  color: #ffffff;
-  border: none;
-  padding: 0.75rem 1.35rem;
-  border-radius: 10px;
-  font-weight: 700;
-  font-size: 0.84rem;
+  background: #E60012;
+  color: #FFFFFF;
+  border: 1px solid #C0000D;
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 12.5px;
   cursor: pointer;
-  transition: all 0.25s ease;
-  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.35);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+  box-shadow: 0 1px 2px rgba(230, 0, 18, 0.2);
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.4rem;
   justify-content: center;
   outline: none;
 }
 
 .export-button:hover:not(:disabled) {
-  transform: translateY(-2px) scale(1.02);
-  box-shadow: 0 8px 20px rgba(59, 130, 246, 0.45);
+  background: #B7000C;
+  box-shadow: 0 2px 6px rgba(230, 0, 18, 0.25);
 }
 
 .export-button:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 /* Table Wrapper */
 .preview-table-wrapper {
   overflow-x: auto;
-  margin-bottom: 1.75rem;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(15, 23, 42, 0.6);
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  margin-bottom: 1rem;
+  border-radius: 10px;
+  border: 1px solid #D2D2D7;
+  background: #FFFFFF;
 }
 
 .preview-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.875rem;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
   background: transparent;
 }
 
 .preview-table th,
 .preview-table td {
-  padding: 0.875rem 1rem;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 6px 10px;
+  border-bottom: 1px solid #EAEAEF;
+  border-right: 1px solid #F2F2F5;
   text-align: left;
   vertical-align: middle;
-  color: #cbd5e1;
+  color: #1D1D1F;
   white-space: nowrap;
 }
 
+.preview-table th:last-child,
+.preview-table td:last-child {
+  border-right: none;
+}
+
 .preview-table th {
-  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
-  font-weight: 700;
-  color: #f8fafc;
+  background: #F5F5F7;
+  font-weight: 600;
+  color: #6E6E73;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-size: 0.8125rem;
-  padding: 0.95rem 1.15rem;
-  border-bottom: 2px solid rgba(59, 130, 246, 0.4);
+  letter-spacing: 0.04em;
+  font-size: 11px;
+  height: 32px;
+  border-bottom: 1px solid #D2D2D7;
   position: sticky;
   top: 0;
   z-index: 5;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 .preview-table tbody tr {
-  transition: background-color 0.15s ease;
-}
-
-.preview-table tbody tr:hover {
-  background: rgba(59, 130, 246, 0.08) !important;
+  transition: background-color 120ms ease;
 }
 
 .preview-table tbody tr:nth-child(even) {
-  background: rgba(255, 255, 255, 0.02);
+  background: #FAFAFA;
 }
 
-/* ── Enhanced Buyer Side Summary Stats Grid ── */
+.preview-table tbody tr:hover {
+  background: #FCE8EA !important;
+}
+
+/* Buyer Side Summary KPI Strip */
 .preview-summary {
-  margin-top: 2rem;
-  color: #f1f5f9;
+  margin-top: 1rem;
+  color: #1D1D1F;
 }
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 1.25rem;
-  margin-top: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.65rem;
+  margin-top: 0.65rem;
 }
 
 .summary-item {
-  background: linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.9) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  padding: 1.25rem 1.35rem;
-  border-radius: 14px;
-  color: #f1f5f9;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  position: relative;
-  overflow: hidden;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  background: #FAFAFA;
+  border: 1px solid #D2D2D7;
+  padding: 0.75rem 0.9rem;
+  border-radius: 8px;
+  color: #1D1D1F;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
 
-/* Vibrant top accent stripe per card */
-.summary-item::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #3b82f6, #8b5cf6, #10b981);
-}
-
-.summary-item:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.4), 0 0 20px rgba(59, 130, 246, 0.15);
-  border-color: rgba(96, 165, 250, 0.3);
-}
-
 .summary-item strong {
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: #94a3b8;
-  margin-bottom: 0.625rem;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #6E6E73;
+  margin-bottom: 0.25rem;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
   display: block;
 }
 
 .summary-item span {
   display: block;
-  font-size: 1.45rem;
-  font-weight: 800;
-  color: #60a5fa;
-  letter-spacing: -0.02em;
-  background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #1D1D1F;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Distinct card highlights for GST & Total after GST */
 .summary-item:nth-child(5) span {
-  background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #B45309;
 }
 
 .summary-item:nth-child(6) {
-  border-color: rgba(16, 185, 129, 0.3);
+  background: #FEF2F2;
+  border-color: #FECACA;
 }
 
 .summary-item:nth-child(6) span {
-  background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #B91C1C;
 }
 
 /* Pagination */
@@ -249,26 +215,26 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 0.75rem;
-  margin-top: 1.5rem;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
 }
 
 .pagination button {
-  padding: 0.625rem 1.125rem;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(30, 41, 59, 0.8);
-  color: #f1f5f9;
-  border-radius: 8px;
+  padding: 5px 11px;
+  border: 1px solid #D2D2D7;
+  background: #FFFFFF;
+  color: #1D1D1F;
+  border-radius: 6px;
   cursor: pointer;
   font-weight: 600;
-  font-size: 0.8125rem;
-  transition: all 0.2s ease;
+  font-size: 12px;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .pagination button:hover:not(:disabled) {
-  border-color: #3b82f6;
-  background: rgba(59, 130, 246, 0.15);
-  transform: translateY(-1px);
+  border-color: #E60012;
+  background: #FCE8EA;
+  color: #B7000C;
 }
 
 .pagination button:disabled {
@@ -277,7 +243,8 @@
 }
 
 .pagination-info {
-  color: #94a3b8;
-  font-size: 0.8125rem;
+  color: #6E6E73;
+  font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

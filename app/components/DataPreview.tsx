@@ -838,7 +838,7 @@ const DataPreview: React.FC<Props> = ({
       {showMillerList && (
         <div style={{
           position: 'fixed', inset: 0, zIndex: 1000,
-          background: 'var(--gray-900, #0f172a)',
+          background: 'var(--gray-900, #F5F5F7)',
           display: 'flex', flexDirection: 'column',
           fontFamily: "'Inter','Segoe UI',sans-serif",
         }}>
@@ -846,23 +846,23 @@ const DataPreview: React.FC<Props> = ({
           <div style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
             padding: '1rem 1.5rem',
-            background: 'var(--card-background, #1e293b)',
-            borderBottom: '1px solid rgba(255,255,255,0.08)',
+            background: 'var(--card-background, #FFFFFF)',
+            borderBottom: '1px solid rgba(0, 0, 0, 0.04)',
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
               <button
                 onClick={() => { setShowMillerList(false); setPdfProgress(''); }}
                 style={{
-                  background: 'transparent', border: '1.5px solid rgba(255,255,255,0.2)',
-                  color: '#94a3b8', borderRadius: '8px', padding: '6px 14px',
+                  background: '#FFFFFF', border: '1px solid #D2D2D7',
+                  color: '#6E6E73', borderRadius: '8px', padding: '6px 14px',
                   cursor: 'pointer', fontSize: '13px', fontWeight: 600,
                 }}
               >← Back</button>
               <div>
-                <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#f1f5f9' }}>
+                <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#1D1D1F' }}>
                   Generate Miller PDFs
                 </h2>
-                <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>
+                <p style={{ margin: 0, fontSize: '12px', color: '#6E6E73' }}>
                   {millerList.length} miller{millerList.length !== 1 ? 's' : ''} · Bill numbers 1 → {millerList.length}
                 </p>
               </div>
@@ -871,7 +871,7 @@ const DataPreview: React.FC<Props> = ({
               onClick={handleGenerateAllInPanel}
               disabled={pdfLoading}
               style={{
-                background: pdfLoading ? '#334155' : 'linear-gradient(135deg,#f59e0b,#ef4444)',
+                background: pdfLoading ? '#EAEAEF' : 'linear-gradient(135deg,#f59e0b,#ef4444)',
                 color: '#fff', border: 'none', borderRadius: '8px',
                 padding: '8px 20px', fontSize: '13px', fontWeight: 700,
                 cursor: pdfLoading ? 'not-allowed' : 'pointer',
@@ -887,7 +887,7 @@ const DataPreview: React.FC<Props> = ({
             <div style={{
               padding: '0.5rem 1.5rem',
               background: pdfProgress.startsWith('✅') ? 'rgba(16,185,129,0.1)' : 'rgba(245,158,11,0.1)',
-              borderBottom: '1px solid rgba(255,255,255,0.05)',
+              borderBottom: '1px solid rgba(0, 0, 0, 0.04)',
               fontSize: '12.5px', fontWeight: 500,
               color: pdfProgress.startsWith('✅') ? '#10b981' : '#fbbf24',
             }}>
@@ -910,8 +910,8 @@ const DataPreview: React.FC<Props> = ({
                 <div key={miller} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   padding: '0.75rem 1rem', marginBottom: '0.5rem', borderRadius: '10px',
-                  background: isDone ? 'rgba(16,185,129,0.08)' : isGenerating ? 'rgba(245,158,11,0.12)' : 'var(--card-background,#1e293b)',
-                  border: `1px solid ${isDone ? 'rgba(16,185,129,0.25)' : isGenerating ? 'rgba(245,158,11,0.3)' : 'rgba(255,255,255,0.06)'}`,
+                  background: isDone ? 'rgba(16,185,129,0.08)' : isGenerating ? 'rgba(245,158,11,0.12)' : 'var(--card-background,#FFFFFF)',
+                  border: `1px solid ${isDone ? 'rgba(16,185,129,0.25)' : isGenerating ? 'rgba(245,158,11,0.3)' : 'rgba(0, 0, 0, 0.04)'}`,
                   transition: 'all 0.2s',
                 }}>
                   <span style={{
@@ -921,8 +921,8 @@ const DataPreview: React.FC<Props> = ({
                     fontSize: '12px', fontWeight: 700, color: '#fff', flexShrink: 0,
                   }}>{displayBillNo}</span>
                   <div style={{ flex: 1, marginLeft: '0.875rem' }}>
-                    <p style={{ margin: 0, fontWeight: 600, fontSize: '14px', color: '#f1f5f9' }}>{miller}</p>
-                    <p style={{ margin: 0, fontSize: '11px', color: '#64748b' }}>
+                    <p style={{ margin: 0, fontWeight: 600, fontSize: '14px', color: '#1D1D1F' }}>{miller}</p>
+                    <p style={{ margin: 0, fontSize: '11px', color: '#6E6E73' }}>
                       {millerRows.length} txn · Qty {qty.toFixed(1)} · Comm ₹{comm.toFixed(0)}
                     </p>
                   </div>
@@ -948,7 +948,7 @@ const DataPreview: React.FC<Props> = ({
                       onClick={() => generateOneMiller(miller, displayBillNo, millerRows, rows)}
                       disabled={isGenerating || pdfLoading}
                       style={{
-                        background: isGenerating ? '#334155' : '#7c2d12',
+                        background: isGenerating ? '#EAEAEF' : '#7c2d12',
                         color: '#fff', border: 'none', borderRadius: '7px',
                         padding: '6px 14px', fontSize: '12px', fontWeight: 700,
                         cursor: (isGenerating || pdfLoading) ? 'not-allowed' : 'pointer',
@@ -1036,33 +1036,33 @@ const DataPreview: React.FC<Props> = ({
       {showDueListModal && (
         <div style={{
           position: 'fixed', inset: 0, zIndex: 2000,
-          background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(4px)',
+          background: '#F5F5F7', backdropFilter: 'blur(4px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           padding: '1rem', fontFamily: "'Inter','Segoe UI',sans-serif"
         }}>
           <div style={{
             background: '#ffffff', borderRadius: '12px', width: '100%', maxWidth: '420px',
             padding: '1.5rem', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.3)',
-            color: '#1e293b'
+            color: '#FFFFFF'
           }}>
-            <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.2rem', fontWeight: 700, color: '#0f172a' }}>
+            <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.2rem', fontWeight: 700, color: '#1D1D1F' }}>
               Generate Brokerage Due List
             </h3>
-            <p style={{ margin: '0 0 1.25rem', fontSize: '13px', color: '#64748b' }}>
+            <p style={{ margin: '0 0 1.25rem', fontSize: '13px', color: '#6E6E73' }}>
               Choose a specific place/location to generate the due list PDF, or select "All Places".
             </p>
 
             {/* Multi-Place Selection Controls */}
             <div style={{ marginBottom: '1.25rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                <label style={{ fontWeight: 600, fontSize: '13px', color: '#334155' }}>
+                <label style={{ fontWeight: 600, fontSize: '13px', color: '#EAEAEF' }}>
                   Select Places / Locations ({dueListSelectedPlaces.includes('all') || dueListSelectedPlaces.length === 0 ? 'All Places' : `${dueListSelectedPlaces.length} selected`}):
                 </label>
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <button
                     type="button"
                     onClick={() => setDueListSelectedPlaces(['all'])}
-                    style={{ background: '#e2e8f0', border: 'none', borderRadius: '4px', padding: '2px 8px', fontSize: '11px', fontWeight: 600, cursor: 'pointer', color: '#334155' }}
+                    style={{ background: '#1D1D1F', border: 'none', borderRadius: '4px', padding: '2px 8px', fontSize: '11px', fontWeight: 600, cursor: 'pointer', color: '#EAEAEF' }}
                   >
                     Select All
                   </button>
@@ -1084,18 +1084,18 @@ const DataPreview: React.FC<Props> = ({
                   onChange={e => setDueListPlaceSearch(e.target.value)}
                   style={{
                     width: '100%', padding: '6px 10px', borderRadius: '6px',
-                    border: '1px solid #cbd5e1', fontSize: '12px', marginBottom: '8px',
-                    background: '#f8fafc', color: '#0f172a', outline: 'none'
+                    border: '1px solid #52525B', fontSize: '12px', marginBottom: '8px',
+                    background: '#1D1D1F', color: '#1D1D1F', outline: 'none'
                   }}
                 />
               )}
 
               <div style={{
-                maxHeight: '140px', overflowY: 'auto', border: '1.5px solid #cbd5e1',
-                borderRadius: '8px', padding: '8px 10px', background: '#f8fafc',
+                maxHeight: '140px', overflowY: 'auto', border: '1.5px solid #52525B',
+                borderRadius: '8px', padding: '8px 10px', background: '#1D1D1F',
                 display: 'flex', flexDirection: 'column', gap: '6px'
               }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer', fontWeight: 700, color: '#0f172a' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer', fontWeight: 700, color: '#1D1D1F' }}>
                   <input
                     type="checkbox"
                     checked={dueListSelectedPlaces.includes('all')}
@@ -1116,7 +1116,7 @@ const DataPreview: React.FC<Props> = ({
                   .map(p => {
                     const isChecked = !dueListSelectedPlaces.includes('all') && dueListSelectedPlaces.includes(p);
                     return (
-                      <label key={p} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', cursor: 'pointer', fontWeight: isChecked ? 600 : 400, color: '#334155' }}>
+                      <label key={p} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', cursor: 'pointer', fontWeight: isChecked ? 600 : 400, color: '#EAEAEF' }}>
                         <input
                           type="checkbox"
                           checked={dueListSelectedPlaces.includes('all') || isChecked}
@@ -1146,11 +1146,11 @@ const DataPreview: React.FC<Props> = ({
             </div>
 
             <div style={{ marginBottom: '1.25rem' }}>
-              <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '8px', color: '#334155' }}>
+              <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '8px', color: '#EAEAEF' }}>
                 Include in PDF Output (for Employee / Client copies):
               </label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', background: '#1D1D1F', padding: '12px 14px', borderRadius: '8px', border: '1px solid #1D1D1F' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
                   <input
                     type="checkbox"
                     checked={dueListIncludeCommissionColumn}
@@ -1159,7 +1159,7 @@ const DataPreview: React.FC<Props> = ({
                   />
                   Show Total Commission Column in Table
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
                   <input
                     type="checkbox"
                     checked={dueListIncludeCommissionSummary}
@@ -1168,7 +1168,7 @@ const DataPreview: React.FC<Props> = ({
                   />
                   Show Total Commission in Bottom Summary
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
                   <input
                     type="checkbox"
                     checked={dueListIncludeGST}
@@ -1177,7 +1177,7 @@ const DataPreview: React.FC<Props> = ({
                   />
                   Show 18% GST in Bottom Summary
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
                   <input
                     type="checkbox"
                     checked={dueListIncludeTotalAfterGST}
@@ -1186,7 +1186,7 @@ const DataPreview: React.FC<Props> = ({
                   />
                   Show Total After 18% GST in Bottom Summary
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer', fontWeight: 600, color: '#1e293b' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
                   <input
                     type="checkbox"
                     checked={dueListIncludeQRCode}
@@ -1202,8 +1202,8 @@ const DataPreview: React.FC<Props> = ({
               <button
                 onClick={() => setShowDueListModal(false)}
                 style={{
-                  padding: '8px 16px', borderRadius: '8px', border: '1px solid #cbd5e1',
-                  background: '#f1f5f9', color: '#475569', fontWeight: 600, fontSize: '13px',
+                  padding: '8px 16px', borderRadius: '8px', border: '1px solid #52525B',
+                  background: '#1D1D1F', color: '#475569', fontWeight: 600, fontSize: '13px',
                   cursor: 'pointer'
                 }}
               >
