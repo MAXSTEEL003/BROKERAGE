@@ -1,15 +1,43 @@
 'use client';
 
 import { useState, useEffect, useMemo, useRef, startTransition } from 'react';
-import ExcelImport, { ExcelImportResult } from './components/ExcelImport';
-import FilterControls from './components/FilterControls';
-import DataPreview from './components/DataPreview';
-import DataPreviewBuyerSide from './components/DataPreviewB';
-import { CollectionStatus } from './components/CollectionStatus';
-import BillingCycleBar from './components/BillingCycleBar';
-import ReuploadModal from './components/ReuploadModal';
+import dynamic from 'next/dynamic';
+import type { ExcelImportResult } from './components/ExcelImport';
 import LoginScreen from './components/LoginScreen';
 import TejasLogo from './components/TejasLogo';
+
+const PanelSkeleton = () => (
+  <div className="glass-section-card" style={{ padding: '1.25rem', color: '#94a3b8', fontSize: '12.5px' }}>
+    Loading view...
+  </div>
+);
+
+const ExcelImport = dynamic(() => import('./components/ExcelImport'), {
+  ssr: false,
+  loading: () => <div style={{ fontSize: '12px', color: '#94a3b8', padding: '0.5rem 0' }}>Loading importer...</div>,
+});
+const FilterControls = dynamic(() => import('./components/FilterControls'), {
+  ssr: false,
+  loading: PanelSkeleton,
+});
+const DataPreview = dynamic(() => import('./components/DataPreview'), {
+  ssr: false,
+  loading: PanelSkeleton,
+});
+const DataPreviewBuyerSide = dynamic(() => import('./components/DataPreviewB'), {
+  ssr: false,
+  loading: PanelSkeleton,
+});
+const CollectionStatus = dynamic(
+  () => import('./components/CollectionStatus').then((m) => m.CollectionStatus),
+  { ssr: false, loading: PanelSkeleton }
+);
+const BillingCycleBar = dynamic(() => import('./components/BillingCycleBar'), {
+  ssr: false,
+});
+const ReuploadModal = dynamic(() => import('./components/ReuploadModal'), {
+  ssr: false,
+});
 import {
   BillingCycle,
   DEFAULT_BILLING_CYCLES,

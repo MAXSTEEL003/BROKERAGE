@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import '../styles/DataPreviewB.css';
@@ -12,7 +13,10 @@ import {
   sanitizeFilenamePart,
 } from '../lib/billingCycles';
 import { formatDisplayDate } from '../lib/dateUtils';
-import CrossCycleMergeModal from './CrossCycleMergeModal';
+
+const CrossCycleMergeModal = dynamic(() => import('./CrossCycleMergeModal'), {
+  ssr: false,
+});
 
 export interface BankDetails {
   accName: string;
