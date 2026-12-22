@@ -1,6 +1,5 @@
-import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import React, { useState, useMemo, useEffect, useCallback, useRef, useDeferredValue } from 'react';
+import dynamic from 'next/dynamic';
 import {
   ALL_PERIODS_KEY,
   isFirebaseConfigured,
@@ -19,8 +18,16 @@ import {
   getPermanentBuyerId,
   recomputeLedgerRunningBalances,
 } from '../lib/buyerLedger';
-import BuyerDetailPanel from './BuyerDetailPanel';
 import AppleGlassSelect from './AppleGlassSelect';
+
+const BuyerDetailPanel = dynamic(() => import('./BuyerDetailPanel'), {
+  ssr: false,
+  loading: () => (
+    <div style={{ padding: '1rem 1.25rem', color: '#94a3b8', fontSize: '12px' }}>
+      Loading buyer ledger &amp; billing details...
+    </div>
+  ),
+});
 
 interface BankDetails {
   accName: string;
@@ -161,6 +168,7 @@ export const CollectionStatus: React.FC<Props> = ({
   const [unpaidPaidTillFilter, setUnpaidPaidTillFilter] = useState<string>(() => getStoredString('collection_unpaidPaidTillFilter', 'all'));
   const [selectedPlaces, setSelectedPlaces] = useState<string[]>(() => getStoredJSON('collection_selectedPlaces', ['all']));
   const [buyerSearch, setBuyerSearch] = useState<string>(() => getStoredString('collection_buyerSearch', ''));
+  const deferredBuyerSearch = useDeferredValue(buyerSearch);
 
   // PDF Generation Modal State with localStorage persistence
   const [showPdfModal, setShowPdfModal] = useState(false);
@@ -660,7 +668,7 @@ export const CollectionStatus: React.FC<Props> = ({
 
   // Filtered buyers for display
   const filteredBuyers = useMemo(() => {
-    const query = buyerSearch.trim().toLowerCase();
+    const query = deferredBuyerSearch.trim().toLowerCase();
 
     return aggregatedBuyers.filter(b => {
       if (filterPaymentStatus === 'Received' && b.tallyStatus !== 'Tallied' && b.paymentStatus !== 'Received') return false;
@@ -689,7 +697,7 @@ export const CollectionStatus: React.FC<Props> = ({
 
       return true;
     });
-  }, [aggregatedBuyers, filterPaymentStatus, unpaidPaidTillFilter, gstViewFilter, isAllPlaces, selectedPlacesSet, buyerSearch]);
+  }, [aggregatedBuyers, filterPaymentStatus, unpaidPaidTillFilter, gstViewFilter, isAllPlaces, selectedPlacesSet, deferredBuyerSearch]);
 
   // Summary Totals
   const summaryTotals = useMemo(() => {
@@ -966,6 +974,10 @@ export const CollectionStatus: React.FC<Props> = ({
       return true;
     });
 
+    const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+      import('jspdf'),
+      import('jspdf-autotable'),
+    ]);
     const doc = new jsPDF({ orientation: pdfOrientation, unit: 'pt', format: 'a4' });
     const pageWidth = doc.internal.pageSize.getWidth();
     const marginX = 20;
@@ -1293,7 +1305,7 @@ export const CollectionStatus: React.FC<Props> = ({
                     : syncStatus === 'error'
                       ? '#f87171'
                       : '#cbd5e1',
-                transition: 'all 0.2s',
+                transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
               }}
               title={syncStatus === 'error' ? 'Click to fix Firebase setup' : 'Click to sync all data to Firebase'}
             >
@@ -1442,7 +1454,7 @@ export const CollectionStatus: React.FC<Props> = ({
                       ? (mode === 'With GST' ? 'linear-gradient(135deg, #8b5cf6, #7c3aed)' : mode === 'Without GST' ? 'linear-gradient(135deg, #10b981, #059669)' : 'linear-gradient(135deg, #3b82f6, #2563eb)')
                       : 'transparent',
                     color: gstViewFilter === mode ? '#ffffff' : '#94a3b8',
-                    transition: 'all 0.2s'
+                    transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease'
                   }}
                 >
                   {mode === 'With GST' ? 'GST' : mode === 'Without GST' ? 'NO GST' : 'All'}
@@ -1478,7 +1490,7 @@ export const CollectionStatus: React.FC<Props> = ({
                       ? (st === 'Received' ? 'linear-gradient(135deg, #10b981, #059669)' : st === 'Partial' ? 'linear-gradient(135deg, #f59e0b, #d97706)' : st === 'Not Received' ? 'linear-gradient(135deg, #ef4444, #dc2626)' : 'linear-gradient(135deg, #3b82f6, #2563eb)')
                       : 'transparent',
                     color: filterPaymentStatus === st ? '#ffffff' : '#94a3b8',
-                    transition: 'all 0.2s'
+                    transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease'
                   }}
                 >
                   {st === 'Not Received' ? 'Unpaid' : st}
@@ -1666,7 +1678,7 @@ export const CollectionStatus: React.FC<Props> = ({
                               cursor: 'pointer',
                               background: b.paymentMode === 'CHQEE' ? 'rgba(139, 92, 246, 0.18)' : 'rgba(16, 185, 129, 0.18)',
                               color: b.paymentMode === 'CHQEE' ? '#c084fc' : '#34d399',
-                              transition: 'all 0.15s',
+                              transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
                             }}
                           >
                             {b.paymentMode === 'CHQEE' ? 'GST' : 'NO GST'}
@@ -1784,7 +1796,7 @@ export const CollectionStatus: React.FC<Props> = ({
                                   : 'linear-gradient(135deg, #ef4444, #dc2626)',
                               color: '#ffffff',
                               boxShadow: isTallied ? '0 2px 8px rgba(16,185,129,0.3)' : '0 2px 8px rgba(239,68,68,0.3)',
-                              transition: 'all 0.15s',
+                              transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
                             }}
                           >
                             {isTallied || b.paymentStatus === 'Received' ? '✓ Tallied' : isPartial ? '⏳ Partial' : '✕ Unpaid'}
