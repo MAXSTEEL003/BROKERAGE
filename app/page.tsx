@@ -451,6 +451,29 @@ export default function Home() {
     }
   }, [activeViewTab, isClient]);
 
+  // Controlled idle-time prefetch of the opposite main tab after authentication
+  useEffect(() => {
+    if (!isClient || !authReady || !authUser) return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const runPrefetch = () => {
+      if (activeViewTab === 'calculator') {
+        void import('./components/CollectionStatus');
+      } else {
+        void import('./components/FilterControls');
+        void import('./components/DataPreviewB');
+      }
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(runPrefetch, { timeout: 2000 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(runPrefetch, 1200);
+    return () => window.clearTimeout(timer);
+  }, [isClient, authReady, authUser, activeViewTab]);
+
   useEffect(() => {
     if (isClient && hasHydratedRef.current) {
       safeLocalStorageSet('brokerage_v2_show_company_settings', String(showCompanySettings));
@@ -1118,7 +1141,10 @@ export default function Home() {
     const combined: any[] = [];
     const pushRows = (rows: any[]) => {
       rows.forEach((r) => {
-        const key = r.__txDocId || r.__txFingerprint || JSON.stringify([r['DATE'], r['BUYER NAME'], r['MILLER NAME'], r['BILL NO']]);
+        const key =
+          r.__txDocId ||
+          r.__txFingerprint ||
+          `${r['DATE'] ?? ''}|${r['BUYER NAME'] ?? ''}|${r['MILLER NAME'] ?? ''}|${r['BILL NO'] ?? ''}`;
         if (!seen.has(key)) {
           seen.add(key);
           combined.push(r);
@@ -1249,433 +1275,433 @@ export default function Home() {
           </div>
         </div>
 
-      {isClient ? (
-        <>
-          <BillingCycleBar
-            cycles={cycles}
-            activeCycle={activeCycle}
-            transactionCount={excelData.length}
-            onSelectCycle={handleSelectCycle}
-            onCreateCycle={handleCreateCycle}
-            onStartReupload={(batch) => setReuploadTargetBatch(batch)}
-            onRestoreVersion={handleRestoreVersion}
-          />
-
-          {reuploadTargetBatch && (
-            <ReuploadModal
+        {isClient ? (
+          <>
+            <BillingCycleBar
+              cycles={cycles}
               activeCycle={activeCycle}
-              targetBatch={reuploadTargetBatch}
-              existingCycleTransactions={excelData}
-              billedTxIndex={billedTxIndex}
-              commissionType={commissionType}
-              commissionRate={commissionRate}
-              fixedRate={fixedRate}
-              onConfirmReupload={handleConfirmReupload}
-              onClose={() => setReuploadTargetBatch(null)}
+              transactionCount={excelData.length}
+              onSelectCycle={handleSelectCycle}
+              onCreateCycle={handleCreateCycle}
+              onStartReupload={(batch) => setReuploadTargetBatch(batch)}
+              onRestoreVersion={handleRestoreVersion}
             />
-          )}
 
-          {showCompanySettings && (
-            <section className="glass-section-card liquid-enter" style={{ padding: '1.25rem 1.4rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.75rem' }}>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#93c5fd' }}>Company &amp; PDF Settings</h2>
-                  <p style={{ margin: '2px 0 0', fontSize: '11.5px', color: '#94a3b8' }}>
-                    Persists independently of Excel uploads and billing cycles.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowCompanySettings(false)}
-                  className="liquid-btn-secondary liquid-btn-compact"
-                >
-                  ▲ Collapse
-                </button>
-              </div>
+            {reuploadTargetBatch && (
+              <ReuploadModal
+                activeCycle={activeCycle}
+                targetBatch={reuploadTargetBatch}
+                existingCycleTransactions={excelData}
+                billedTxIndex={billedTxIndex}
+                commissionType={commissionType}
+                commissionRate={commissionRate}
+                fixedRate={fixedRate}
+                onConfirmReupload={handleConfirmReupload}
+                onClose={() => setReuploadTargetBatch(null)}
+              />
+            )}
 
-              <div className="pdf-settings" style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
-                {/* Company Details Grid */}
-                <div>
-                  <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>Company Header &amp; Registration</p>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
-                    <div className="pdf-settings__bank-field">
-                      <label htmlFor="companyNameInput" className="pdf-settings__bank-label">Company Name</label>
-                      <input
-                        id="companyNameInput"
-                        type="text"
-                        value={companyName}
-                        onChange={e => setCompanyName(e.target.value)}
-                        className="pdf-settings__input"
-                      />
-                    </div>
-                    <div className="pdf-settings__bank-field">
-                      <label className="pdf-settings__bank-label">Phone</label>
-                      <input
-                        type="text"
-                        value={companyPhone}
-                        onChange={e => setCompanyPhone(e.target.value)}
-                        className="pdf-settings__input"
-                      />
-                    </div>
-                    <div className="pdf-settings__bank-field">
-                      <label className="pdf-settings__bank-label">PAN No</label>
-                      <input
-                        type="text"
-                        value={companyPAN}
-                        onChange={e => setCompanyPAN(e.target.value)}
-                        className="pdf-settings__input"
-                      />
-                    </div>
-                    <div className="pdf-settings__bank-field">
-                      <label className="pdf-settings__bank-label">GST No</label>
-                      <input
-                        type="text"
-                        value={companyGST}
-                        onChange={e => setCompanyGST(e.target.value)}
-                        className="pdf-settings__input"
-                      />
-                    </div>
+            {showCompanySettings && (
+              <section className="glass-section-card liquid-enter" style={{ padding: '1.25rem 1.4rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.75rem' }}>
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#93c5fd' }}>Company &amp; PDF Settings</h2>
+                    <p style={{ margin: '2px 0 0', fontSize: '11.5px', color: '#94a3b8' }}>
+                      Persists independently of Excel uploads and billing cycles.
+                    </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCompanySettings(false)}
+                    className="liquid-btn-secondary liquid-btn-compact"
+                  >
+                    ▲ Collapse
+                  </button>
                 </div>
 
-                {/* Bank Details Grid */}
-                <div>
-                  <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>Bank Account Details</p>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
-                    {(['accName', 'accNo', 'bankName', 'ifsc', 'upi'] as const).map(field => (
-                      <div key={field} className="pdf-settings__bank-field">
-                        <label className="pdf-settings__bank-label">
-                          {field === 'accName' ? 'Acc Name' : field === 'accNo' ? 'A/C No' : field === 'bankName' ? 'Bank' : field === 'ifsc' ? 'IFSC' : 'UPI'}
-                        </label>
+                <div className="pdf-settings" style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+                  {/* Company Details Grid */}
+                  <div>
+                    <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>Company Header &amp; Registration</p>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+                      <div className="pdf-settings__bank-field">
+                        <label htmlFor="companyNameInput" className="pdf-settings__bank-label">Company Name</label>
                         <input
+                          id="companyNameInput"
                           type="text"
-                          value={bankDetails[field]}
-                          onChange={e => setBankDetails(prev => ({ ...prev, [field]: e.target.value }))}
+                          value={companyName}
+                          onChange={e => setCompanyName(e.target.value)}
                           className="pdf-settings__input"
                         />
                       </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* QR & GST PDF Options */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', paddingTop: '0.5rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                  <div>
-                    <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>QR Code Settings</p>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: '#f1f5f9' }}>
+                      <div className="pdf-settings__bank-field">
+                        <label className="pdf-settings__bank-label">Phone</label>
                         <input
-                          type="checkbox"
-                          checked={showQRCode}
-                          onChange={e => setShowQRCode(e.target.checked)}
-                          style={{ width: '16px', height: '16px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                          type="text"
+                          value={companyPhone}
+                          onChange={e => setCompanyPhone(e.target.value)}
+                          className="pdf-settings__input"
                         />
-                        Include QR Code (Scan to Pay) in PDF
-                      </label>
-
-                      {showQRCode && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                          <label className="liquid-btn-primary liquid-btn-compact" style={{ cursor: 'pointer' }}>
-                            📷 {customQRImage ? 'Change QR Image' : 'Upload Custom QR Image'}
-                            <input
-                              type="file"
-                              accept="image/*"
-                              style={{ display: 'none' }}
-                              onChange={e => {
-                                const file = e.target.files?.[0];
-                                if (file) {
-                                  const reader = new FileReader();
-                                  reader.onloadend = () => {
-                                    const res = reader.result as string;
-                                    setCustomQRImage(res);
-                                    if (isClient) safeLocalStorageSet('customQRImage', res);
-                                  };
-                                  reader.readAsDataURL(file);
-                                }
-                              }}
-                            />
-                          </label>
-
-                          {customQRImage && (
-                            <>
-                              <img
-                                src={customQRImage}
-                                alt="Custom QR Preview"
-                                style={{ width: '36px', height: '36px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.2)', objectFit: 'cover' }}
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCustomQRImage(null);
-                                  localStorage.removeItem('customQRImage');
-                                }}
-                                className="liquid-btn-danger liquid-btn-compact"
-                              >
-                                Reset Default
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      )}
+                      </div>
+                      <div className="pdf-settings__bank-field">
+                        <label className="pdf-settings__bank-label">PAN No</label>
+                        <input
+                          type="text"
+                          value={companyPAN}
+                          onChange={e => setCompanyPAN(e.target.value)}
+                          className="pdf-settings__input"
+                        />
+                      </div>
+                      <div className="pdf-settings__bank-field">
+                        <label className="pdf-settings__bank-label">GST No</label>
+                        <input
+                          type="text"
+                          value={companyGST}
+                          onChange={e => setCompanyGST(e.target.value)}
+                          className="pdf-settings__input"
+                        />
+                      </div>
                     </div>
                   </div>
 
+                  {/* Bank Details Grid */}
                   <div>
-                    <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>GST Breakdown in PDF</p>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                      <button
-                        type="button"
-                        onClick={() => setShowGstInPdf(prev => !prev)}
-                        className={showGstInPdf ? 'liquid-btn-success liquid-btn-compact' : 'liquid-btn-danger liquid-btn-compact'}
-                        style={{ alignSelf: 'flex-start' }}
-                      >
-                        GST Amount &amp; Total After GST: {showGstInPdf ? 'ON' : 'OFF'}
-                      </button>
-                      <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
-                        {showGstInPdf
-                          ? '18% GST Amount & Total After GST will be included in PDF'
-                          : '18% GST Amount & Total After GST will be hidden in PDF'}
+                    <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>Bank Account Details</p>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
+                      {(['accName', 'accNo', 'bankName', 'ifsc', 'upi'] as const).map(field => (
+                        <div key={field} className="pdf-settings__bank-field">
+                          <label className="pdf-settings__bank-label">
+                            {field === 'accName' ? 'Acc Name' : field === 'accNo' ? 'A/C No' : field === 'bankName' ? 'Bank' : field === 'ifsc' ? 'IFSC' : 'UPI'}
+                          </label>
+                          <input
+                            type="text"
+                            value={bankDetails[field]}
+                            onChange={e => setBankDetails(prev => ({ ...prev, [field]: e.target.value }))}
+                            className="pdf-settings__input"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* QR & GST PDF Options */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem', paddingTop: '0.5rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                    <div>
+                      <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>QR Code Settings</p>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.625rem', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: '#f1f5f9' }}>
+                          <input
+                            type="checkbox"
+                            checked={showQRCode}
+                            onChange={e => setShowQRCode(e.target.checked)}
+                            style={{ width: '16px', height: '16px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                          />
+                          Include QR Code (Scan to Pay) in PDF
+                        </label>
+
+                        {showQRCode && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                            <label className="liquid-btn-primary liquid-btn-compact" style={{ cursor: 'pointer' }}>
+                              📷 {customQRImage ? 'Change QR Image' : 'Upload Custom QR Image'}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                style={{ display: 'none' }}
+                                onChange={e => {
+                                  const file = e.target.files?.[0];
+                                  if (file) {
+                                    const reader = new FileReader();
+                                    reader.onloadend = () => {
+                                      const res = reader.result as string;
+                                      setCustomQRImage(res);
+                                      if (isClient) safeLocalStorageSet('customQRImage', res);
+                                    };
+                                    reader.readAsDataURL(file);
+                                  }
+                                }}
+                              />
+                            </label>
+
+                            {customQRImage && (
+                              <>
+                                <img
+                                  src={customQRImage}
+                                  alt="Custom QR Preview"
+                                  style={{ width: '36px', height: '36px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.2)', objectFit: 'cover' }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCustomQRImage(null);
+                                    localStorage.removeItem('customQRImage');
+                                  }}
+                                  className="liquid-btn-danger liquid-btn-compact"
+                                >
+                                  Reset Default
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="pdf-settings__subtitle" style={{ marginTop: 0 }}>GST Breakdown in PDF</p>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => setShowGstInPdf(prev => !prev)}
+                          className={showGstInPdf ? 'liquid-btn-success liquid-btn-compact' : 'liquid-btn-danger liquid-btn-compact'}
+                          style={{ alignSelf: 'flex-start' }}
+                        >
+                          GST Amount &amp; Total After GST: {showGstInPdf ? 'ON' : 'OFF'}
+                        </button>
+                        <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                          {showGstInPdf
+                            ? '18% GST Amount & Total After GST will be included in PDF'
+                            : '18% GST Amount & Total After GST will be hidden in PDF'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {activeViewTab === 'collection' ? (
+              <CollectionStatus
+                data={excelData}
+                commissionType={commissionType}
+                commissionRate={commissionRate}
+                fixedRate={fixedRate}
+                periodOfBilling={periodOfBilling}
+                companyName={companyName}
+                bankDetails={bankDetails}
+                companyPhone={companyPhone}
+                companyPAN={companyPAN}
+                companyGST={companyGST}
+                places={places}
+                showGstInPdf={showGstInPdf}
+                activeCycle={activeCycle}
+                allTransactions={allCyclesTransactions}
+              />
+            ) : (
+              <div className="calculator-split-layout liquid-enter">
+                {/* Left Control Rail */}
+                <div className="calculator-rail">
+                  <section className="glass-section-card">
+                    <div className="glass-section-title">
+                      <span>Excel Data Source</span>
+                      <span style={{ fontSize: '11px', color: '#34d399', textTransform: 'none' }}>
+                        {excelData.length} rows
                       </span>
                     </div>
-                  </div>
+                    <ExcelImport
+                      activeCycle={activeCycle}
+                      existingTransactions={excelData}
+                      onDataImport={handleDataImport}
+                      onMappingExtracted={setBuyerShopLocMap}
+                    />
+                    {loading && <div className="loading">Importing data, please wait...</div>}
+                    {error && <div className="error-alert">{error}</div>}
+                  </section>
+
+                  <section className="glass-section-card">
+                    <div className="glass-section-title">
+                      <span>Calculation Side</span>
+                    </div>
+                    <div className="liquid-segmented-track" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
+                      <button
+                        type="button"
+                        onClick={() => setCalculationSide('miller')}
+                        className={`liquid-segmented-btn${calculationSide === 'miller' ? ' active-amber' : ''}`}
+                        style={{ justifyContent: 'center' }}
+                      >
+                        🏭 Miller Side
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCalculationSide('buyer')}
+                        className={`liquid-segmented-btn${calculationSide === 'buyer' ? ' active' : ''}`}
+                        style={{ justifyContent: 'center' }}
+                      >
+                        🛒 Buyer Side
+                      </button>
+                    </div>
+                  </section>
+
+                  {/* Executive KPI Stats */}
+                  {excelData.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                      <div
+                        className="liquid-glass-panel liquid-card"
+                        style={{
+                          background: 'linear-gradient(180deg, rgba(56, 189, 248, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
+                          border: '1px solid rgba(56, 189, 248, 0.42)',
+                          borderRadius: '16px',
+                          padding: '0.95rem 1.1rem',
+                          boxShadow: 'inset 0 1px 0 rgba(186, 230, 253, 0.25), 0 10px 24px -10px rgba(56, 189, 248, 0.22)',
+                        }}
+                      >
+                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>📦 Total Quantity</span>
+                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#f8fafc', marginTop: '4px' }}>
+                          {totalQuantity.toFixed(2)} <span style={{ fontSize: '12px', fontWeight: 600, color: '#94a3b8' }}>qtl</span>
+                        </div>
+                        <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
+                      </div>
+
+                      <div
+                        className="liquid-glass-panel liquid-card"
+                        style={{
+                          background: 'linear-gradient(180deg, rgba(16, 185, 129, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
+                          border: '1px solid rgba(52, 211, 153, 0.42)',
+                          borderRadius: '16px',
+                          padding: '0.95rem 1.1rem',
+                          boxShadow: 'inset 0 1px 0 rgba(167, 243, 208, 0.25), 0 10px 24px -10px rgba(16, 185, 129, 0.22)',
+                        }}
+                      >
+                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 Total Net Amount</span>
+                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#34d399', marginTop: '4px' }}>
+                          ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                        <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
+                      </div>
+
+                      <div
+                        className="liquid-glass-panel liquid-card"
+                        style={{
+                          background: 'linear-gradient(180deg, rgba(251, 191, 36, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
+                          border: '1px solid rgba(251, 191, 36, 0.42)',
+                          borderRadius: '16px',
+                          padding: '0.95rem 1.1rem',
+                          boxShadow: 'inset 0 1px 0 rgba(253, 230, 138, 0.25), 0 10px 24px -10px rgba(251, 191, 36, 0.22)',
+                        }}
+                      >
+                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💵 Total Commission</span>
+                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fbbf24', marginTop: '4px' }}>
+                          ₹{totalCommission.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                        <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
-            </section>
-          )}
 
-          {activeViewTab === 'collection' ? (
-            <CollectionStatus
-              data={excelData}
-              commissionType={commissionType}
-              commissionRate={commissionRate}
-              fixedRate={fixedRate}
-              periodOfBilling={periodOfBilling}
-              companyName={companyName}
-              bankDetails={bankDetails}
-              companyPhone={companyPhone}
-              companyPAN={companyPAN}
-              companyGST={companyGST}
-              places={places}
-              showGstInPdf={showGstInPdf}
-              activeCycle={activeCycle}
-              allTransactions={allCyclesTransactions}
-            />
-          ) : (
-            <div className="calculator-split-layout liquid-enter">
-              {/* Left Control Rail */}
-              <div className="calculator-rail">
-                <section className="glass-section-card">
-                  <div className="glass-section-title">
-                    <span>Excel Data Source</span>
-                    <span style={{ fontSize: '11px', color: '#34d399', textTransform: 'none' }}>
-                      {excelData.length} rows
-                    </span>
-                  </div>
-                  <ExcelImport
-                    activeCycle={activeCycle}
-                    existingTransactions={excelData}
-                    onDataImport={handleDataImport}
-                    onMappingExtracted={setBuyerShopLocMap}
-                  />
-                  {loading && <div className="loading">Importing data, please wait...</div>}
-                  {error && <div className="error-alert">{error}</div>}
-                </section>
-
-                <section className="glass-section-card">
-                  <div className="glass-section-title">
-                    <span>Calculation Side</span>
-                  </div>
-                  <div className="liquid-segmented-track" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
-                    <button
-                      type="button"
-                      onClick={() => setCalculationSide('miller')}
-                      className={`liquid-segmented-btn${calculationSide === 'miller' ? ' active-amber' : ''}`}
-                      style={{ justifyContent: 'center' }}
-                    >
-                      🏭 Miller Side
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCalculationSide('buyer')}
-                      className={`liquid-segmented-btn${calculationSide === 'buyer' ? ' active' : ''}`}
-                      style={{ justifyContent: 'center' }}
-                    >
-                      🛒 Buyer Side
-                    </button>
-                  </div>
-                </section>
-
-                {/* Executive KPI Stats */}
-                {excelData.length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                    <div
-                      className="liquid-glass-panel liquid-card"
-                      style={{
-                        background: 'linear-gradient(180deg, rgba(56, 189, 248, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
-                        border: '1px solid rgba(56, 189, 248, 0.42)',
-                        borderRadius: '16px',
-                        padding: '0.95rem 1.1rem',
-                        boxShadow: 'inset 0 1px 0 rgba(186, 230, 253, 0.25), 0 10px 24px -10px rgba(56, 189, 248, 0.22)',
-                      }}
-                    >
-                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>📦 Total Quantity</span>
-                      <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#f8fafc', marginTop: '4px' }}>
-                        {totalQuantity.toFixed(2)} <span style={{ fontSize: '12px', fontWeight: 600, color: '#94a3b8' }}>qtl</span>
+                {/* Right Main Calculator & Preview Stage */}
+                <div className="calculator-stage">
+                  {excelData.length === 0 ? (
+                    <div className="glass-section-card" style={{ textAlign: 'center', padding: '2.5rem 1.5rem' }}>
+                      <div style={{ fontSize: '15px', fontWeight: 700, color: '#e2e8f0' }}>
+                        No transactions loaded in {activeCycle.name}
                       </div>
-                      <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
-                    </div>
-
-                    <div
-                      className="liquid-glass-panel liquid-card"
-                      style={{
-                        background: 'linear-gradient(180deg, rgba(16, 185, 129, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
-                        border: '1px solid rgba(52, 211, 153, 0.42)',
-                        borderRadius: '16px',
-                        padding: '0.95rem 1.1rem',
-                        boxShadow: 'inset 0 1px 0 rgba(167, 243, 208, 0.25), 0 10px 24px -10px rgba(16, 185, 129, 0.22)',
-                      }}
-                    >
-                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 Total Net Amount</span>
-                      <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#34d399', marginTop: '4px' }}>
-                        ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      <div style={{ fontSize: '12.5px', color: '#94a3b8', marginTop: '6px' }}>
+                        Upload an Excel workbook on the left or switch billing cycles above to view calculations and generate PDFs.
                       </div>
-                      <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
                     </div>
-
-                    <div
-                      className="liquid-glass-panel liquid-card"
-                      style={{
-                        background: 'linear-gradient(180deg, rgba(251, 191, 36, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
-                        border: '1px solid rgba(251, 191, 36, 0.42)',
-                        borderRadius: '16px',
-                        padding: '0.95rem 1.1rem',
-                        boxShadow: 'inset 0 1px 0 rgba(253, 230, 138, 0.25), 0 10px 24px -10px rgba(251, 191, 36, 0.22)',
-                      }}
-                    >
-                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💵 Total Commission</span>
-                      <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fbbf24', marginTop: '4px' }}>
-                        ₹{totalCommission.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </div>
-                      <span style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Right Main Calculator & Preview Stage */}
-              <div className="calculator-stage">
-              {excelData.length === 0 ? (
-                <div className="glass-section-card" style={{ textAlign: 'center', padding: '2.5rem 1.5rem' }}>
-                  <div style={{ fontSize: '15px', fontWeight: 700, color: '#e2e8f0' }}>
-                    No transactions loaded in {activeCycle.name}
-                  </div>
-                  <div style={{ fontSize: '12.5px', color: '#94a3b8', marginTop: '6px' }}>
-                    Upload an Excel workbook on the left or switch billing cycles above to view calculations and generate PDFs.
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <FilterControls
-                    millers={millers}
-                    buyers={filteredBuyers}
-                    places={places}
-                    selectedMiller={selectedMiller}
-                    selectedBuyer={selectedBuyer}
-                    commissionRate={commissionRate}
-                    commissionType={commissionType}
-                    fixedRate={fixedRate}
-                    onMillerChange={handleMillerChange}
-                    onBuyerChange={handleBuyerChange}
-                    onCommissionRateChange={setCommissionRate}
-                    onCommissionTypeChange={setCommissionType}
-                    onFixedRateChange={setFixedRate}
-                    onBillNumberChange={setUserBillNo}
-                    onBillDateChange={setUserBillDate}
-                    billNumber={userBillNo}
-                    billDate={userBillDate}
-                    periodOfBilling={periodOfBilling}
-                    onPeriodOfBillingChange={handlePeriodOfBillingChange}
-                    shopLocation={selectedShopLocation}
-                    onShopLocationChange={setSelectedShopLocation}
-                    autoMappedShopLocation={selectedBuyer !== 'all' ? buyerShopLocMap[selectedBuyer.trim()] : undefined}
-                    onDateRangeChange={handleDateRangeChange}
-                    activeCycle={activeCycle}
-                  />
-
-                  <div className="preview-wrapper">
-                    {calculationSide === 'miller' ? (
-                      <DataPreview
-                        data={filteredData}
+                  ) : (
+                    <>
+                      <FilterControls
+                        millers={millers}
+                        buyers={filteredBuyers}
+                        places={places}
+                        selectedMiller={selectedMiller}
+                        selectedBuyer={selectedBuyer}
                         commissionRate={commissionRate}
                         commissionType={commissionType}
                         fixedRate={fixedRate}
-                        totalTransactions={filteredData.length}
-                        totalQuantity={totalQuantity}
-                        totalAmount={totalAmount}
-                        totalCommission={totalCommission}
-                        selectedMiller={selectedMiller}
-                        selectedBuyer={selectedBuyer}
-                        companyName={companyName}
-                        bankDetails={bankDetails}
-                        companyPhone={companyPhone}
-                        companyPAN={companyPAN}
-                        companyGST={companyGST}
-                        millerListForPanel={millerListForPanel}
-                        userBillNo={userBillNo}
-                        userBillDate={userBillDate}
+                        onMillerChange={handleMillerChange}
+                        onBuyerChange={handleBuyerChange}
+                        onCommissionRateChange={setCommissionRate}
+                        onCommissionTypeChange={setCommissionType}
+                        onFixedRateChange={setFixedRate}
+                        onBillNumberChange={setUserBillNo}
+                        onBillDateChange={setUserBillDate}
+                        billNumber={userBillNo}
+                        billDate={userBillDate}
                         periodOfBilling={periodOfBilling}
-                        selectedShopLoc={selectedShopLocation}
-                        onPeriodOfBillingChange={setPeriodOfBilling}
-                        showQRCode={showQRCode}
-                        customQRImage={customQRImage}
-                        showGstInPdf={showGstInPdf}
+                        onPeriodOfBillingChange={handlePeriodOfBillingChange}
+                        shopLocation={selectedShopLocation}
+                        onShopLocationChange={setSelectedShopLocation}
+                        autoMappedShopLocation={selectedBuyer !== 'all' ? buyerShopLocMap[selectedBuyer.trim()] : undefined}
+                        onDateRangeChange={handleDateRangeChange}
                         activeCycle={activeCycle}
-                        generatedBills={generatedBills}
-                        onBillGenerated={handleBillGenerated}
                       />
-                    ) : (
-                      <DataPreviewBuyerSide
-                        data={filteredData}
-                        buyerListForPanel={buyerListForPanel}
-                        commissionRate={commissionRate}
-                        commissionType={commissionType}
-                        fixedRate={fixedRate}
-                        totalTransactions={filteredData.length}
-                        totalQuantity={totalQuantity}
-                        totalAmount={totalAmount}
-                        totalCommission={totalCommission}
-                        selectedMiller={selectedMiller}
-                        selectedBuyer={selectedBuyer}
-                        companyName={companyName}
-                        bankDetails={bankDetails}
-                        companyPhone={companyPhone}
-                        companyPAN={companyPAN}
-                        companyGST={companyGST}
-                        userBillNo={userBillNo}
-                        userBillDate={userBillDate}
-                        periodOfBilling={periodOfBilling}
-                        selectedShopLoc={selectedShopLocation}
-                        onPeriodOfBillingChange={setPeriodOfBilling}
-                        showQRCode={showQRCode}
-                        customQRImage={customQRImage}
-                        showGstInPdf={showGstInPdf}
-                        activeCycle={activeCycle}
-                        cycles={cycles}
-                        allCyclesTransactions={allCyclesTransactions}
-                        generatedBills={generatedBills}
-                        onBillGenerated={handleBillGenerated}
-                      />
-                    )}
-                  </div>
-                </>
-              )}
+
+                      <div className="preview-wrapper">
+                        {calculationSide === 'miller' ? (
+                          <DataPreview
+                            data={filteredData}
+                            commissionRate={commissionRate}
+                            commissionType={commissionType}
+                            fixedRate={fixedRate}
+                            totalTransactions={filteredData.length}
+                            totalQuantity={totalQuantity}
+                            totalAmount={totalAmount}
+                            totalCommission={totalCommission}
+                            selectedMiller={selectedMiller}
+                            selectedBuyer={selectedBuyer}
+                            companyName={companyName}
+                            bankDetails={bankDetails}
+                            companyPhone={companyPhone}
+                            companyPAN={companyPAN}
+                            companyGST={companyGST}
+                            millerListForPanel={millerListForPanel}
+                            userBillNo={userBillNo}
+                            userBillDate={userBillDate}
+                            periodOfBilling={periodOfBilling}
+                            selectedShopLoc={selectedShopLocation}
+                            onPeriodOfBillingChange={setPeriodOfBilling}
+                            showQRCode={showQRCode}
+                            customQRImage={customQRImage}
+                            showGstInPdf={showGstInPdf}
+                            activeCycle={activeCycle}
+                            generatedBills={generatedBills}
+                            onBillGenerated={handleBillGenerated}
+                          />
+                        ) : (
+                          <DataPreviewBuyerSide
+                            data={filteredData}
+                            buyerListForPanel={buyerListForPanel}
+                            commissionRate={commissionRate}
+                            commissionType={commissionType}
+                            fixedRate={fixedRate}
+                            totalTransactions={filteredData.length}
+                            totalQuantity={totalQuantity}
+                            totalAmount={totalAmount}
+                            totalCommission={totalCommission}
+                            selectedMiller={selectedMiller}
+                            selectedBuyer={selectedBuyer}
+                            companyName={companyName}
+                            bankDetails={bankDetails}
+                            companyPhone={companyPhone}
+                            companyPAN={companyPAN}
+                            companyGST={companyGST}
+                            userBillNo={userBillNo}
+                            userBillDate={userBillDate}
+                            periodOfBilling={periodOfBilling}
+                            selectedShopLoc={selectedShopLocation}
+                            onPeriodOfBillingChange={setPeriodOfBilling}
+                            showQRCode={showQRCode}
+                            customQRImage={customQRImage}
+                            showGstInPdf={showGstInPdf}
+                            activeCycle={activeCycle}
+                            cycles={cycles}
+                            allCyclesTransactions={allCyclesTransactions}
+                            generatedBills={generatedBills}
+                            onBillGenerated={handleBillGenerated}
+                          />
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-        </>
-      ) : (
-        <div>Loading...</div>
-      )}
+            )}
+          </>
+        ) : (
+          <div>Loading...</div>
+        )}
       </main>
     </div>
   );

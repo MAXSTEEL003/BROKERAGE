@@ -956,29 +956,33 @@ export const CollectionStatus: React.FC<Props> = ({
     saveCycleBuyerEntryToFirestore(cycleId, buyer, { remark: val, createdAt: ts.createdAt, updatedAt: ts.updatedAt });
   }, [activeCycle.id, recordBuyerEditTimestamp]);
 
-  // PDF Generation
+  // PDF Generation (with error handling & duplicate-click guard)
+  const pdfExportingRef = useRef(false);
   const generateCollectionDueListPDF = async () => {
+    if (pdfExportingRef.current) return;
+    pdfExportingRef.current = true;
     setShowPdfModal(false);
 
-    const isPdfAllPlaces = pdfSelectedPlaces.includes('all') || pdfSelectedPlaces.length === 0;
+    try {
+      const isPdfAllPlaces = pdfSelectedPlaces.includes('all') || pdfSelectedPlaces.length === 0;
 
-    const pdfRows = aggregatedBuyers.filter(b => {
-      if (pdfPaymentFilter === 'Received' && b.tallyStatus !== 'Tallied' && b.paymentStatus !== 'Received') return false;
-      if (pdfPaymentFilter === 'Not Received' && (b.tallyStatus === 'Tallied' || b.paymentStatus === 'Received')) return false;
-      if (pdfPaymentFilter === 'Partial' && b.tallyStatus !== 'Partial') return false;
+      const pdfRows = aggregatedBuyers.filter(b => {
+        if (pdfPaymentFilter === 'Received' && b.tallyStatus !== 'Tallied' && b.paymentStatus !== 'Received') return false;
+        if (pdfPaymentFilter === 'Not Received' && (b.tallyStatus === 'Tallied' || b.paymentStatus === 'Received')) return false;
+        if (pdfPaymentFilter === 'Partial' && b.tallyStatus !== 'Partial') return false;
 
-      if (pdfGstFilter === 'With GST' && b.paymentMode !== 'CHQEE') return false;
-      if (pdfGstFilter === 'Without GST' && b.paymentMode !== 'CASH') return false;
+        if (pdfGstFilter === 'With GST' && b.paymentMode !== 'CHQEE') return false;
+        if (pdfGstFilter === 'Without GST' && b.paymentMode !== 'CASH') return false;
 
-      if (!isPdfAllPlaces && !pdfSelectedPlacesSet.has(b.place.toLowerCase())) return false;
-      return true;
-    });
+        if (!isPdfAllPlaces && !pdfSelectedPlacesSet.has(b.place.toLowerCase())) return false;
+        return true;
+      });
 
-    const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
-      import('jspdf'),
-      import('jspdf-autotable'),
-    ]);
-    const doc = new jsPDF({ orientation: pdfOrientation, unit: 'pt', format: 'a4' });
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
+      const doc = new jsPDF({ orientation: pdfOrientation, unit: 'pt', format: 'a4' });
     const pageWidth = doc.internal.pageSize.getWidth();
     const marginX = 20;
     let finalY = 20;
@@ -1176,6 +1180,12 @@ export const CollectionStatus: React.FC<Props> = ({
     }
     const monthSuffix = pdfMonthFilter === 'all' ? '' : `_${pdfMonthFilter.replace(/\s+/g, '_')}`;
     doc.save(`Collection_Due_List_${activeCycle.shortLabel}_${placeSuffix}${monthSuffix}.pdf`);
+    } catch (err: any) {
+      console.error('Failed to generate Collection Due List PDF:', err);
+      alert(`Failed to generate PDF: ${err?.message || 'Unable to load PDF module. Please check your connection and try again.'}`);
+    } finally {
+      pdfExportingRef.current = false;
+    }
   };
 
   const isHistoricalMigrationPending =
