@@ -1533,56 +1533,59 @@ export default function Home() {
 
                   {/* Executive KPI Stats */}
                   {excelData.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                       <div
                         className="liquid-glass-panel liquid-card"
                         style={{
-                          background: 'linear-gradient(180deg, rgba(56, 189, 248, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
-                          border: '1px solid rgba(56, 189, 248, 0.42)',
-                          borderRadius: '16px',
-                          padding: '0.95rem 1.1rem',
-                          boxShadow: 'inset 0 1px 0 rgba(186, 230, 253, 0.25), 0 10px 24px -10px rgba(56, 189, 248, 0.22)',
+                          background: '#FFFFFF',
+                          border: '1px solid #D2D2D7',
+                          borderTop: '3px solid #0284C7',
+                          borderRadius: '10px',
+                          padding: '0.85rem 1rem',
+                          boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
                         }}
                       >
-                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>📦 Total Quantity</span>
-                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#1D1D1F', marginTop: '4px' }}>
+                        <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#0369A1', textTransform: 'uppercase', letterSpacing: '0.05em' }}>📦 Total Quantity</span>
+                        <div style={{ fontSize: '1.35rem', fontWeight: 700, color: '#1D1D1F', marginTop: '3px', fontVariantNumeric: 'tabular-nums' }}>
                           {totalQuantity.toFixed(2)} <span style={{ fontSize: '12px', fontWeight: 600, color: '#6E6E73' }}>qtl</span>
                         </div>
-                        <span style={{ fontSize: '10.5px', color: '#6E6E73', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
+                        <span style={{ fontSize: '11px', color: '#6E6E73', marginTop: '2px', display: 'block' }}>Sum of item quintals</span>
                       </div>
 
                       <div
                         className="liquid-glass-panel liquid-card"
                         style={{
-                          background: 'linear-gradient(180deg, rgba(16, 185, 129, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
-                          border: '1px solid rgba(52, 211, 153, 0.42)',
-                          borderRadius: '16px',
-                          padding: '0.95rem 1.1rem',
-                          boxShadow: 'inset 0 1px 0 rgba(167, 243, 208, 0.25), 0 10px 24px -10px rgba(16, 185, 129, 0.22)',
+                          background: '#FFFFFF',
+                          border: '1px solid #D2D2D7',
+                          borderTop: '3px solid #15803D',
+                          borderRadius: '10px',
+                          padding: '0.85rem 1rem',
+                          boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
                         }}
                       >
-                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#15803D', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 Total Net Amount</span>
-                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#15803D', marginTop: '4px' }}>
+                        <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#15803D', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💰 Total Net Amount</span>
+                        <div style={{ fontSize: '1.35rem', fontWeight: 700, color: '#15803D', marginTop: '3px', fontVariantNumeric: 'tabular-nums' }}>
                           ₹{totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
-                        <span style={{ fontSize: '10.5px', color: '#6E6E73', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
+                        <span style={{ fontSize: '11px', color: '#6E6E73', marginTop: '2px', display: 'block' }}>Aggregate turnover value</span>
                       </div>
 
                       <div
                         className="liquid-glass-panel liquid-card"
                         style={{
-                          background: 'linear-gradient(180deg, rgba(251, 191, 36, 0.12) 0%, rgba(16, 22, 34, 0.84) 100%)',
-                          border: '1px solid rgba(251, 191, 36, 0.42)',
-                          borderRadius: '16px',
-                          padding: '0.95rem 1.1rem',
-                          boxShadow: 'inset 0 1px 0 rgba(253, 230, 138, 0.25), 0 10px 24px -10px rgba(251, 191, 36, 0.22)',
+                          background: '#FFFFFF',
+                          border: '1px solid #D2D2D7',
+                          borderTop: '3px solid #B45309',
+                          borderRadius: '10px',
+                          padding: '0.85rem 1rem',
+                          boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
                         }}
                       >
-                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#B45309', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💵 Total Commission</span>
-                        <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#B45309', marginTop: '4px' }}>
+                        <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#B45309', textTransform: 'uppercase', letterSpacing: '0.05em' }}>💵 Total Commission</span>
+                        <div style={{ fontSize: '1.35rem', fontWeight: 700, color: '#B45309', marginTop: '3px', fontVariantNumeric: 'tabular-nums' }}>
                           ₹{totalCommission.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
-                        <span style={{ fontSize: '10.5px', color: '#6E6E73', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
+                        <span style={{ fontSize: '11px', color: '#6E6E73', marginTop: '2px', display: 'block' }}>Calculated brokerage fee</span>
                       </div>
                     </div>
                   )}

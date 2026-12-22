@@ -1566,52 +1566,51 @@ export const CollectionStatus: React.FC<Props> = ({
 
       {/* ⚡ OPTIMIZED TABLE CONTAINER WITH DENSE ROW PADDING */}
       <div style={{
-        background: 'linear-gradient(145deg, rgba(24, 28, 38, 0.96), rgba(15, 20, 30, 0.98))',
-        border: '1px solid #EAEAEF',
-        borderRadius: '14px',
+        background: '#FFFFFF',
+        border: '1px solid #D2D2D7',
+        borderRadius: '10px',
         overflow: 'hidden',
-        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.3)',
+        boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
         contain: 'layout style'
       }}>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
             <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
               <tr style={{
-                background: 'linear-gradient(180deg, #FFFFFF 0%, #F5F5F7 100%)',
-                color: '#1D1D1F',
-                borderBottom: '2px solid rgba(59, 130, 246, 0.4)',
+                background: '#F5F5F7',
+                color: '#6E6E73',
+                borderBottom: '1px solid #D2D2D7',
                 textAlign: 'left',
                 textTransform: 'uppercase',
-                fontSize: '11.5px',
-                fontWeight: 700,
-                letterSpacing: '0.05em',
-                fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+                fontSize: '11px',
+                fontWeight: 600,
+                letterSpacing: '0.04em',
               }}>
-                <th style={{ padding: '11px 6px', width: '32px', textAlign: 'center', color: '#6E6E73' }}>#</th>
-                <th style={{ padding: '11px 10px', minWidth: '125px', color: '#ffffff' }}>Buyer Name</th>
-                <th style={{ padding: '11px 8px', width: '70px', maxWidth: '75px', color: '#38bdf8' }}>Place</th>
-                <th style={{ padding: '11px 8px', textAlign: 'center', minWidth: '85px', color: '#ffffff' }}>Qty (qtl)</th>
-                <th style={{ padding: '11px 8px', width: '110px', textAlign: 'center', color: '#c084fc' }}>Mode</th>
-                <th style={{ padding: '11px 10px', textAlign: 'right', minWidth: '85px', color: '#52525B' }}>Base Comm</th>
-                <th style={{ padding: '11px 10px', textAlign: 'right', minWidth: '85px', color: '#c084fc' }}>18% GST</th>
-                <th style={{ padding: '11px 10px', textAlign: 'right', minWidth: '95px', color: '#B45309', fontWeight: 800 }}>Total Payable</th>
+                <th style={{ padding: '9px 6px', width: '32px', textAlign: 'center', color: '#6E6E73' }}>#</th>
+                <th style={{ padding: '9px 10px', minWidth: '125px', color: '#1D1D1F' }}>Buyer Name</th>
+                <th style={{ padding: '9px 8px', width: '70px', maxWidth: '75px', color: '#0369A1' }}>Place</th>
+                <th style={{ padding: '9px 8px', textAlign: 'center', minWidth: '85px', color: '#1D1D1F' }}>Qty (qtl)</th>
+                <th style={{ padding: '9px 8px', width: '110px', textAlign: 'center', color: '#6D28D9' }}>Mode</th>
+                <th style={{ padding: '9px 10px', textAlign: 'right', minWidth: '85px', color: '#52525B' }}>Base Comm</th>
+                <th style={{ padding: '9px 10px', textAlign: 'right', minWidth: '85px', color: '#6D28D9' }}>18% GST</th>
+                <th style={{ padding: '9px 10px', textAlign: 'right', minWidth: '95px', color: '#B45309', fontWeight: 700 }}>Total Payable</th>
                 <th style={{
-                  padding: '11px 10px',
+                  padding: '9px 10px',
                   minWidth: '125px',
                   textAlign: 'right',
-                  background: 'rgba(59, 130, 246, 0.25)',
+                  background: '#EFF6FF',
                   color: '#1D4ED8',
-                  fontWeight: 800,
-                  borderLeft: '1px solid rgba(59, 130, 246, 0.3)',
-                  borderRight: '1px solid rgba(59, 130, 246, 0.3)'
+                  fontWeight: 700,
+                  borderLeft: '1px solid #BFDBFE',
+                  borderRight: '1px solid #BFDBFE'
                 }}>
                   💵 Received Amt
                 </th>
-                <th style={{ padding: '11px 10px', textAlign: 'right', color: '#B91C1C', fontWeight: 800, minWidth: '95px' }}>Balance Due</th>
-                <th style={{ padding: '11px 8px', minWidth: '115px', color: '#B45309', textAlign: 'center' }}>📅 Paid Till</th>
-                <th style={{ padding: '11px 6px', width: '55px', maxWidth: '60px', textAlign: 'center', color: '#52525B' }}>Bill No</th>
-                <th style={{ padding: '11px 8px', width: '100px', textAlign: 'center', color: '#15803D' }}>Status</th>
-                <th style={{ padding: '11px 10px', minWidth: '130px', color: '#38bdf8' }}>📝 Remarks</th>
+                <th style={{ padding: '9px 10px', textAlign: 'right', color: '#B91C1C', fontWeight: 700, minWidth: '95px' }}>Balance Due</th>
+                <th style={{ padding: '9px 8px', minWidth: '115px', color: '#B45309', textAlign: 'center' }}>📅 Paid Till</th>
+                <th style={{ padding: '9px 6px', width: '55px', maxWidth: '60px', textAlign: 'center', color: '#52525B' }}>Bill No</th>
+                <th style={{ padding: '9px 8px', width: '100px', textAlign: 'center', color: '#15803D' }}>Status</th>
+                <th style={{ padding: '9px 10px', minWidth: '130px', color: '#0369A1' }}>📝 Remarks</th>
               </tr>
             </thead>
             <tbody>
@@ -1631,13 +1630,13 @@ export const CollectionStatus: React.FC<Props> = ({
                     <React.Fragment key={b.buyer}>
                       <tr
                         style={{
-                          borderBottom: '1px solid rgba(0, 0, 0, 0.04)',
+                          borderBottom: '1px solid #EAEAEF',
                           background: isTallied
-                            ? 'rgba(16, 185, 129, 0.04)'
+                            ? '#ECFDF5'
                             : isPartial
-                              ? 'rgba(245, 158, 11, 0.04)'
-                              : 'transparent',
-                          transition: 'background 0.15s',
+                              ? '#FFFBEB'
+                              : idx % 2 === 1 ? '#FAFAFA' : '#FFFFFF',
+                          transition: 'background 0.12s',
                         }}
                       >
                         <td style={{ padding: '8px', textAlign: 'center', color: '#6E6E73', fontWeight: 600 }}>
@@ -1653,8 +1652,8 @@ export const CollectionStatus: React.FC<Props> = ({
                         <td style={{ padding: '8px 4px', color: '#52525B', maxWidth: '65px' }}>
                           <span
                             style={{
-                              background: 'rgba(0, 0, 0, 0.04)',
-                              border: '1px solid rgba(0, 0, 0, 0.04)',
+                              background: '#F4F4F5',
+                              border: '1px solid #E4E4E7',
                               padding: '2px 5px',
                               borderRadius: '4px',
                               fontSize: '10.5px',
@@ -1663,7 +1662,8 @@ export const CollectionStatus: React.FC<Props> = ({
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               display: 'inline-block',
-                              maxWidth: '60px'
+                              maxWidth: '60px',
+                              color: '#52525B'
                             }}
                             title={b.place}
                           >
@@ -1682,12 +1682,12 @@ export const CollectionStatus: React.FC<Props> = ({
                             style={{
                               padding: '4px 10px',
                               borderRadius: '16px',
-                              border: b.paymentMode === 'CHQEE' ? '1px solid rgba(139, 92, 246, 0.4)' : '1px solid rgba(16, 185, 129, 0.4)',
+                              border: b.paymentMode === 'CHQEE' ? '1px solid #DDD6FE' : '1px solid #BBF7D0',
                               fontSize: '11px',
-                              fontWeight: 800,
+                              fontWeight: 700,
                               cursor: 'pointer',
-                              background: b.paymentMode === 'CHQEE' ? 'rgba(139, 92, 246, 0.18)' : 'rgba(16, 185, 129, 0.18)',
-                              color: b.paymentMode === 'CHQEE' ? '#c084fc' : '#34d399',
+                              background: b.paymentMode === 'CHQEE' ? '#F5F3FF' : '#ECFDF5',
+                              color: b.paymentMode === 'CHQEE' ? '#6D28D9' : '#15803D',
                               transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
                             }}
                           >
@@ -1698,15 +1698,15 @@ export const CollectionStatus: React.FC<Props> = ({
                         <td style={{ padding: '8px', textAlign: 'right', color: '#52525B', fontWeight: 600 }}>
                           ₹{b.baseComm.toFixed(2)}
                         </td>
-                        <td style={{ padding: '8px', textAlign: 'right', color: b.isGst ? '#c084fc' : '#6E6E73', fontWeight: b.isGst ? 700 : 400 }}>
+                        <td style={{ padding: '8px', textAlign: 'right', color: b.isGst ? '#6D28D9' : '#6E6E73', fontWeight: b.isGst ? 700 : 400 }}>
                           ₹{b.gstAmt.toFixed(2)}
                         </td>
-                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: '#B45309' }}>
+                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700, color: '#B45309' }}>
                           ₹{b.totalPayable.toFixed(2)}
                         </td>
 
                         {/* Received Amount Input */}
-                        <td style={{ padding: '8px', background: 'rgba(59, 130, 246, 0.08)' }}>
+                        <td style={{ padding: '8px', background: '#F0F7FF' }}>
                           <input
                             type="number"
                             step="any"
@@ -1717,12 +1717,12 @@ export const CollectionStatus: React.FC<Props> = ({
                             style={{
                               width: '100%',
                               padding: '5px 8px',
-                              borderRadius: '7px',
-                              border: '1.5px solid rgba(59, 130, 246, 0.45)',
-                              background: '#F5F5F7',
+                              borderRadius: '6px',
+                              border: '1px solid #93C5FD',
+                              background: '#FFFFFF',
                               color: '#1D4ED8',
-                              fontSize: '13px',
-                              fontWeight: 800,
+                              fontSize: '12.5px',
+                              fontWeight: 700,
                               textAlign: 'right',
                               outline: 'none',
                               appearance: 'none',
@@ -1733,7 +1733,7 @@ export const CollectionStatus: React.FC<Props> = ({
                         </td>
 
                         {/* Balance Due */}
-                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: b.balanceDue > 0 ? '#f87171' : '#34d399' }}>
+                        <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700, color: b.balanceDue > 0 ? '#B91C1C' : '#15803D' }}>
                           ₹{b.balanceDue.toFixed(2)}
                         </td>
 
@@ -1746,11 +1746,11 @@ export const CollectionStatus: React.FC<Props> = ({
                               width: '100%',
                               padding: '5px 6px',
                               borderRadius: '6px',
-                              border: '1px solid #FDE68A',
-                              background: '#F5F5F7',
-                              color: b.paidTillMonth === 'Fully Paid' ? '#34d399' : b.paidTillMonth === 'None' ? '#f87171' : '#fbbf24',
+                              border: '1px solid #D2D2D7',
+                              background: '#FFFFFF',
+                              color: b.paidTillMonth === 'Fully Paid' ? '#15803D' : b.paidTillMonth === 'None' ? '#B91C1C' : '#B45309',
                               fontSize: '11.5px',
-                              fontWeight: 700,
+                              fontWeight: 600,
                               outline: 'none',
                               cursor: 'pointer'
                             }}
@@ -1776,11 +1776,11 @@ export const CollectionStatus: React.FC<Props> = ({
                               maxWidth: '48px',
                               padding: '5px 4px',
                               borderRadius: '6px',
-                              border: '1px solid #EAEAEF',
-                              background: '#F5F5F7',
+                              border: '1px solid #D2D2D7',
+                              background: '#FFFFFF',
                               color: '#1D1D1F',
                               fontSize: '11.5px',
-                              fontWeight: 700,
+                              fontWeight: 600,
                               textAlign: 'center',
                               outline: 'none',
                             }}
@@ -1793,19 +1793,26 @@ export const CollectionStatus: React.FC<Props> = ({
                             onClick={() => togglePaymentStatus(b.buyer, b.paymentStatus)}
                             style={{
                               width: '100%',
-                              padding: '5px 8px',
-                              borderRadius: '16px',
-                              border: 'none',
-                              fontWeight: 800,
+                              padding: '4px 8px',
+                              borderRadius: '6px',
+                              border: isTallied || b.paymentStatus === 'Received'
+                                ? '1px solid #BBF7D0'
+                                : isPartial
+                                  ? '1px solid #FDE68A'
+                                  : '1px solid #FECACA',
+                              fontWeight: 600,
                               fontSize: '11px',
                               cursor: 'pointer',
                               background: isTallied || b.paymentStatus === 'Received'
-                                ? 'linear-gradient(135deg, #10b981, #059669)'
+                                ? '#ECFDF5'
                                 : isPartial
-                                  ? 'linear-gradient(135deg, #f59e0b, #d97706)'
-                                  : 'linear-gradient(135deg, #ef4444, #dc2626)',
-                              color: '#ffffff',
-                              boxShadow: isTallied ? '0 2px 8px rgba(16,185,129,0.3)' : '0 2px 8px rgba(239,68,68,0.3)',
+                                  ? '#FFFBEB'
+                                  : '#FEF2F2',
+                              color: isTallied || b.paymentStatus === 'Received'
+                                ? '#15803D'
+                                : isPartial
+                                  ? '#B45309'
+                                  : '#B91C1C',
                               transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
                             }}
                           >
@@ -1890,7 +1897,7 @@ export const CollectionStatus: React.FC<Props> = ({
             </p>
 
             <div style={{ marginBottom: '0.85rem' }}>
-              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#EAEAEF' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#52525B' }}>
                 Month Filter for PDF:
               </label>
               <select
@@ -1898,7 +1905,7 @@ export const CollectionStatus: React.FC<Props> = ({
                 onChange={e => setPdfMonthFilter(e.target.value)}
                 style={{
                   width: '100%', padding: '7px 10px', borderRadius: '7px',
-                  border: '1px solid #52525B', fontSize: '12.5px', background: '#1D1D1F',
+                  border: '1px solid #52525B', fontSize: '12.5px', background: '#F5F5F7',
                   color: '#1D1D1F', fontWeight: 600, outline: 'none'
                 }}
               >
@@ -1913,7 +1920,7 @@ export const CollectionStatus: React.FC<Props> = ({
             {/* 📍 Multi-select Place Filter for PDF */}
             <div style={{ marginBottom: '0.85rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '5px' }}>
-                <label style={{ fontWeight: 700, fontSize: '12px', color: '#EAEAEF' }}>
+                <label style={{ fontWeight: 700, fontSize: '12px', color: '#52525B' }}>
                   📍 Place Filter for PDF ({allPlacesList.length} Places):
                 </label>
                 <div style={{ display: 'flex', gap: '6px', fontSize: '11px' }}>
@@ -1936,7 +1943,7 @@ export const CollectionStatus: React.FC<Props> = ({
               </div>
 
               <div style={{
-                background: '#1D1D1F',
+                background: '#F5F5F7',
                 borderRadius: '7px',
                 padding: '7px 10px',
                 border: '1px solid #52525B',
@@ -1984,10 +1991,10 @@ export const CollectionStatus: React.FC<Props> = ({
             </div>
 
             <div style={{ marginBottom: '0.85rem' }}>
-              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#EAEAEF' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#52525B' }}>
                 GST Mode Filter for PDF:
               </label>
-              <div style={{ display: 'flex', gap: '5px', background: '#1D1D1F', padding: '3px', borderRadius: '7px' }}>
+              <div style={{ display: 'flex', gap: '5px', background: '#F5F5F7', padding: '3px', borderRadius: '7px' }}>
                 {(['All', 'With GST', 'Without GST'] as const).map(st => (
                   <button
                     type="button"
@@ -2007,10 +2014,10 @@ export const CollectionStatus: React.FC<Props> = ({
             </div>
 
             <div style={{ marginBottom: '0.85rem' }}>
-              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#EAEAEF' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#52525B' }}>
                 Payment Status Filter for PDF:
               </label>
-              <div style={{ display: 'flex', gap: '5px', background: '#1D1D1F', padding: '3px', borderRadius: '7px' }}>
+              <div style={{ display: 'flex', gap: '5px', background: '#F5F5F7', padding: '3px', borderRadius: '7px' }}>
                 {(['All', 'Not Received', 'Partial', 'Received'] as const).map(st => (
                   <button
                     type="button"
@@ -2031,10 +2038,10 @@ export const CollectionStatus: React.FC<Props> = ({
 
             {/* Page Orientation Selector */}
             <div style={{ marginBottom: '0.85rem' }}>
-              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#EAEAEF' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '5px', color: '#52525B' }}>
                 PDF Page Orientation:
               </label>
-              <div style={{ display: 'flex', gap: '5px', background: '#1D1D1F', padding: '3px', borderRadius: '7px' }}>
+              <div style={{ display: 'flex', gap: '5px', background: '#F5F5F7', padding: '3px', borderRadius: '7px' }}>
                 {(['portrait', 'landscape'] as const).map(orient => (
                   <button
                     type="button"
@@ -2056,10 +2063,10 @@ export const CollectionStatus: React.FC<Props> = ({
 
             {/* Column Toggles Grid */}
             <div style={{ marginBottom: '1.15rem' }}>
-              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '6px', color: '#EAEAEF' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '12px', marginBottom: '6px', color: '#52525B' }}>
                 Include PDF Columns (ON / OFF):
               </label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', background: '#1D1D1F', padding: '10px 12px', borderRadius: '8px', border: '1px solid #1D1D1F' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', background: '#F5F5F7', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D2D2D7' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
                   <input
                     type="checkbox"
@@ -2148,7 +2155,7 @@ export const CollectionStatus: React.FC<Props> = ({
                 onClick={() => setShowPdfModal(false)}
                 style={{
                   padding: '8px 16px', borderRadius: '7px', border: '1px solid #52525B',
-                  background: '#1D1D1F', color: '#475569', fontWeight: 700, fontSize: '12.5px',
+                  background: '#F5F5F7', color: '#475569', fontWeight: 700, fontSize: '12.5px',
                   cursor: 'pointer'
                 }}
               >

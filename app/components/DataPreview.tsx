@@ -1055,14 +1055,14 @@ const DataPreview: React.FC<Props> = ({
             {/* Multi-Place Selection Controls */}
             <div style={{ marginBottom: '1.25rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                <label style={{ fontWeight: 600, fontSize: '13px', color: '#EAEAEF' }}>
+                <label style={{ fontWeight: 600, fontSize: '13px', color: '#52525B' }}>
                   Select Places / Locations ({dueListSelectedPlaces.includes('all') || dueListSelectedPlaces.length === 0 ? 'All Places' : `${dueListSelectedPlaces.length} selected`}):
                 </label>
                 <div style={{ display: 'flex', gap: '6px' }}>
                   <button
                     type="button"
                     onClick={() => setDueListSelectedPlaces(['all'])}
-                    style={{ background: '#1D1D1F', border: 'none', borderRadius: '4px', padding: '2px 8px', fontSize: '11px', fontWeight: 600, cursor: 'pointer', color: '#EAEAEF' }}
+                    style={{ background: '#F5F5F7', border: 'none', borderRadius: '4px', padding: '2px 8px', fontSize: '11px', fontWeight: 600, cursor: 'pointer', color: '#52525B' }}
                   >
                     Select All
                   </button>
@@ -1085,14 +1085,14 @@ const DataPreview: React.FC<Props> = ({
                   style={{
                     width: '100%', padding: '6px 10px', borderRadius: '6px',
                     border: '1px solid #52525B', fontSize: '12px', marginBottom: '8px',
-                    background: '#1D1D1F', color: '#1D1D1F', outline: 'none'
+                    background: '#F5F5F7', color: '#1D1D1F', outline: 'none'
                   }}
                 />
               )}
 
               <div style={{
                 maxHeight: '140px', overflowY: 'auto', border: '1.5px solid #52525B',
-                borderRadius: '8px', padding: '8px 10px', background: '#1D1D1F',
+                borderRadius: '8px', padding: '8px 10px', background: '#F5F5F7',
                 display: 'flex', flexDirection: 'column', gap: '6px'
               }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer', fontWeight: 700, color: '#1D1D1F' }}>
@@ -1116,7 +1116,7 @@ const DataPreview: React.FC<Props> = ({
                   .map(p => {
                     const isChecked = !dueListSelectedPlaces.includes('all') && dueListSelectedPlaces.includes(p);
                     return (
-                      <label key={p} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', cursor: 'pointer', fontWeight: isChecked ? 600 : 400, color: '#EAEAEF' }}>
+                      <label key={p} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', cursor: 'pointer', fontWeight: isChecked ? 600 : 400, color: '#52525B' }}>
                         <input
                           type="checkbox"
                           checked={dueListSelectedPlaces.includes('all') || isChecked}
@@ -1146,10 +1146,10 @@ const DataPreview: React.FC<Props> = ({
             </div>
 
             <div style={{ marginBottom: '1.25rem' }}>
-              <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '8px', color: '#EAEAEF' }}>
+              <label style={{ display: 'block', fontWeight: 600, fontSize: '13px', marginBottom: '8px', color: '#52525B' }}>
                 Include in PDF Output (for Employee / Client copies):
               </label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', background: '#1D1D1F', padding: '12px 14px', borderRadius: '8px', border: '1px solid #1D1D1F' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', background: '#F5F5F7', padding: '12px 14px', borderRadius: '8px', border: '1px solid #D2D2D7' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer', fontWeight: 600, color: '#FFFFFF' }}>
                   <input
                     type="checkbox"
@@ -1203,7 +1203,7 @@ const DataPreview: React.FC<Props> = ({
                 onClick={() => setShowDueListModal(false)}
                 style={{
                   padding: '8px 16px', borderRadius: '8px', border: '1px solid #52525B',
-                  background: '#1D1D1F', color: '#475569', fontWeight: 600, fontSize: '13px',
+                  background: '#F5F5F7', color: '#475569', fontWeight: 600, fontSize: '13px',
                   cursor: 'pointer'
                 }}
               >
