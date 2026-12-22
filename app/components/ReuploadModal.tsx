@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   BillingCycle,
   ImportBatchMeta,
@@ -107,15 +106,20 @@ export const ReuploadModal: React.FC<ReuploadModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
       try {
+        const XLSX = await import('xlsx');
         const data = new Uint8Array(ev.target?.result as ArrayBuffer);
         const workbook = XLSX.read(data, { type: 'array' });
         if (!workbook.SheetNames.length) {
           setError('No worksheets found in this Excel file.');
           return;
         }
-        const sheetSummaries = analyzeWorkbookForCycle(workbook, activeCycle);
+        const sheetSummaries = analyzeWorkbookForCycle(
+          workbook,
+          activeCycle,
+          (ws) => XLSX.utils.sheet_to_json(ws, { defval: '' })
+        );
         const matchingPrev = targetBatch.sheetNames?.filter((s) => workbook.SheetNames.includes(s));
         const selectedSheets = matchingPrev?.length ? matchingPrev : [workbook.SheetNames[0]];
         setParsedFile({ fileName: file.name, sheetSummaries, selectedSheets });

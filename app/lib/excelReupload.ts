@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import type * as XLSXType from 'xlsx';
 import {
   BillingCycle,
   ImportDateFilter,
@@ -52,12 +52,13 @@ export interface WorkbookSheetSummary {
  * Detects transaction counts, date ranges, and available months from the DATE column.
  */
 export function analyzeWorkbookForCycle(
-  workbook: XLSX.WorkBook,
-  activeCycle: BillingCycle
+  workbook: XLSXType.WorkBook,
+  activeCycle: BillingCycle,
+  sheetToJson: (ws: XLSXType.WorkSheet) => any[]
 ): WorkbookSheetSummary[] {
   return workbook.SheetNames.map((sheetName) => {
     const ws = workbook.Sheets[sheetName];
-    const jsonData: any[] = ws ? XLSX.utils.sheet_to_json(ws, { defval: '' }) : [];
+    const jsonData: any[] = ws ? sheetToJson(ws) : [];
     const normalizedRows: any[] = [];
     let inPeriodRows = 0;
     let outOfPeriodRows = 0;

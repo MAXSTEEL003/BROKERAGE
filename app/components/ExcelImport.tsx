@@ -1,6 +1,5 @@
 // components/ExcelImport.tsx
 import { useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import '../styles/excel-import.css';
 import {
   BillingCycle,
@@ -52,21 +51,29 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
   });
   const [importMode, setImportMode] = useState<'append' | 'replace'>('append');
   const [confirmReplaceChecked, setConfirmReplaceChecked] = useState(false);
+  const [isParsing, setIsParsing] = useState(false);
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
 
+    setIsParsing(true);
+    setError('');
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       try {
+        const XLSX = await import('xlsx');
         const data = new Uint8Array(e.target?.result as ArrayBuffer);
         const workbook = XLSX.read(data, { type: 'array' });
         if (!workbook.SheetNames.length) {
           setError('No worksheets found in this Excel file.');
           return;
         }
-        const sheetSummaries = analyzeWorkbookForCycle(workbook, activeCycle);
+        const sheetSummaries = analyzeWorkbookForCycle(
+          workbook,
+          activeCycle,
+          (ws) => XLSX.utils.sheet_to_json(ws, { defval: '' })
+        );
         // Default to sheets that have at least 1 in-period row, or first sheet
         const withInPeriod = sheetSummaries.filter((s) => s.inPeriodRows > 0).map((s) => s.sheetName);
         const initialSheets = withInPeriod.length > 0 ? withInPeriod : [sheetSummaries[0].sheetName];
@@ -82,7 +89,13 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
         setError('');
       } catch {
         setError('Failed to parse Excel file.');
+      } finally {
+        setIsParsing(false);
       }
+    };
+    reader.onerror = () => {
+      setError('Failed to read Excel file.');
+      setIsParsing(false);
     };
 
     reader.readAsArrayBuffer(file);
@@ -204,9 +217,11 @@ const ExcelImport: React.FC<ExcelImportProps> = ({
           type="button"
           className="liquid-btn-primary liquid-btn-compact"
           style={{ borderRadius: '9999px', padding: '7px 16px', fontSize: '12.5px' }}
+          disabled={isParsing}
           onClick={() => fileInputRef.current?.click()}
         >
-          <span>📂 Import Excel ({activeCycle.shortLabel})</span>
+          {isParsing && <span className="liquid-spinner" />}
+          <span>{isParsing ? 'Parsing Excel...' : `📂 Import Excel (${activeCycle.shortLabel})`}</span>
         </button>
         <input
           ref={fileInputRef}
